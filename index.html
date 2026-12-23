@@ -728,6 +728,7 @@
       font: 500 11px/1.4 var(--font-mono);
       color: var(--search-hl);
       min-height: 16px;
+      word-break: break-word;
     }
 
     /* =====================================================================
@@ -1325,6 +1326,14 @@
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"
     }[c]));
 
+    function parseJsonSafe(rawText) {
+      let txt = String(rawText || "").replace(/^\uFEFF/, "").trim();
+      if (txt.startsWith("```")) {
+        txt = txt.replace(/^```[^\r\n]*\r?\n/, "").replace(/\r?\n```(?:eof)?\s*$/, "").trim();
+      }
+      return JSON.parse(txt);
+    }
+
     function hexToRgba(hex, alpha) {
       const clean = String(hex || "#8a8f99").replace("#", "");
       if (clean.length !== 6) return `rgba(180, 186, 196, ${alpha})`;
@@ -1401,6 +1410,7 @@
       folderHandle: null,
       folderModalOpen: false,
       sourceLabel: "Ukázka (čekám na data.json)",
+      lastLoadLog: "",
       isMobile: false,
       physicsEnergy: 1.0
     };
@@ -3098,7 +3108,7 @@
       const bottomUp = [...results].reverse();
       const lastIdx = bottomUp.length - 1;
 
-      mobileSearchListInner.innerHTML = bottomUp.map(({ node, pct }, idx) => {
+      mobileSearchListInner.innerHTML = bottomUp.map(({ node }, idx) => {
         const isTopHit = idx === lastIdx;
         const isFrontier = node.kind === "frontier";
         let subText = "Téma";
@@ -4104,19 +4114,24 @@
       const mdRecords = [];
       const imagesMap = new Map();
       let jsonDataset = null;
+      let jsonError = "";
 
       for (const { file, relPath } of fileEntries) {
         const lower = file.name.toLowerCase();
         if (lower.endsWith(".md")) {
           const text = await file.text();
           mdRecords.push(parseMarkdownConcept(text, relPath || file.name));
-        } else if (lower.endsWith(".json") && !jsonDataset) {
+        } else if ((lower.endsWith(".json") || lower.endsWith(".json.txt")) && !jsonDataset) {
           try {
-            const parsed = JSON.parse(await file.text());
-            if (parsed && Array.isArray(parsed.concepts)) {
+            const parsed = parseJsonSafe(await file.text());
+            if (parsed && (Array.isArray(parsed.concepts) || Array.isArray(parsed.nodes))) {
               jsonDataset = parsed;
+            } else {
+              jsonError = `Soubor „${file.name}“ neobsahuje pole concepts.`;
             }
-          } catch (_) {}
+          } catch (err) {
+            jsonError = `Chyba v JSON („${file.name}“): ${err.message}`;
+          }
         } else if (/\.(png|jpe?g|webp|gif|svg)$/i.test(lower)) {
           const url = URL.createObjectURL(file);
           imagesMap.set(file.name.toLowerCase(), url);
@@ -4126,6 +4141,7 @@
 
       if (mdRecords.length) {
         const ds = buildDatasetFromParsedRecords(mdRecords, imagesMap, `${folderName} · ${mdRecords.length} pojmů`);
+        state.lastLoadLog = "";
         loadDataset(ds);
         folderModalStatus.textContent = `Načteno ${mdRecords.length} pojmů ze složky „${folderName}“.`;
         closeFolderModal();
@@ -4133,6 +4149,7 @@
         const normalized = normalizeJsonDataset(jsonDataset, folderName);
         if (normalized) {
           normalized.images = imagesMap;
+          state.lastLoadLog = "";
           loadDataset(normalized);
           folderModalStatus.textContent = `Načten externí JSON (${normalized.concepts.length} pojmů).`;
           closeFolderModal();
@@ -4140,7 +4157,7 @@
           folderModalStatus.textContent = "JSON soubor neobsahuje žádné pole concepts/nodes.";
         }
       } else {
-        folderModalStatus.textContent = "Nebyly nalezeny žádné .md ani kompatibilní .json soubory.";
+        folderModalStatus.textContent = jsonError || "Nebyly nalezeny žádné .md ani kompatibilní .json soubory.";
       }
     }
 
@@ -4193,7 +4210,7 @@
 
     function openFolderModal() {
       state.folderModalOpen = true;
-      folderModalStatus.textContent = "";
+      folderModalStatus.textContent = state.lastLoadLog || "";
       btnReloadFolder.style.display = state.folderHandle ? "inline-block" : "none";
       folderModalLayer.classList.add("open");
       folderModalLayer.setAttribute("aria-hidden", "false");
@@ -4206,6 +4223,9 @@
     }
 
     async function tryAutoloadExternalData() {
+      const log = [];
+      state.lastLoadLog = "";
+
       // Optional instant stress-test via URL query: ?benchmark=1000
       const params = new URLSearchParams(window.location.search);
       const benchCount = parseInt(params.get("benchmark") || "", 10);
@@ -4214,7 +4234,11 @@
         return true;
       }
 
-      if (location.protocol === "file:") return false;
+      if (location.protocol === "file:") {
+        state.lastLoadLog = "Spuštěno přes file:// — prohlížeč blokuje automatické načtení data.json. Přetáhni data.json na plátno, použij Ctrl+O, nebo otevři přes GitHub Pages.";
+        console.warn("[Můj Mozek]", state.lastLoadLog);
+        return false;
+      }
 
       // 1. Try external JSON files (query ?data=... first, then default filenames)
       const customPath = params.get("data");
@@ -4222,41 +4246,67 @@
       if (customPath && /^[a-zA-Z0-9_./-]+$/.test(customPath) && !customPath.includes("..")) {
         jsonCandidates.push(customPath);
       }
-      jsonCandidates.push("./data.json", "./info.json", "./pojmy/data.json");
+      jsonCandidates.push("./data.json", "./Data.json", "./info.json", "./pojmy/data.json");
 
       for (const url of jsonCandidates) {
+        let parsed = null;
         try {
           const res = await fetch(url, { cache: "no-store" });
-          if (!res.ok) continue;
-          const parsed = await res.json();
-          const ds = normalizeJsonDataset(parsed, url.replace(/^\.\//, ""));
-          if (ds) {
-            loadDataset(ds);
-            return true;
+          if (!res.ok) {
+            log.push(`${url} → HTTP ${res.status}`);
+            continue;
           }
-        } catch (_) {}
+          const rawText = await res.text();
+          try {
+            parsed = parseJsonSafe(rawText);
+          } catch (parseErr) {
+            log.push(`${url} → neplatný JSON (${parseErr.message})`);
+            console.error("[Můj Mozek] Chyba syntaxe JSON v", url, parseErr);
+            continue;
+          }
+        } catch (netErr) {
+          log.push(`${url} → ${netErr?.message || "chyba sítě"}`);
+          console.error("[Můj Mozek] Chyba při stahování", url, netErr);
+          continue;
+        }
+
+        const ds = normalizeJsonDataset(parsed, url.replace(/^\.\//, ""));
+        if (!ds) {
+          log.push(`${url} → chybí pole "concepts"`);
+          continue;
+        }
+
+        loadDataset(ds);
+        return true;
       }
 
       // 2. Fallback: check Obsidian Markdown manifest in ./pojmy/index.json
       try {
         const res = await fetch("./pojmy/index.json", { cache: "no-store" });
-        if (!res.ok) return false;
-        const manifest = await res.json();
-        const fileList = Array.isArray(manifest) ? manifest : (Array.isArray(manifest.files) ? manifest.files : []);
-        if (!fileList.length) return false;
-        const records = [];
-        for (const rel of fileList) {
-          const fRes = await fetch(`./pojmy/${rel}`, { cache: "no-store" });
-          if (!fRes.ok) continue;
-          const txt = await fRes.text();
-          records.push(parseMarkdownConcept(txt, rel));
+        if (res.ok) {
+          const manifest = parseJsonSafe(await res.text());
+          const fileList = Array.isArray(manifest) ? manifest : (Array.isArray(manifest.files) ? manifest.files : []);
+          if (fileList.length) {
+            const records = [];
+            for (const rel of fileList) {
+              const fRes = await fetch(`./pojmy/${rel}`, { cache: "no-store" });
+              if (!fRes.ok) continue;
+              const txt = await fRes.text();
+              records.push(parseMarkdownConcept(txt, rel));
+            }
+            if (records.length) {
+              loadDataset(buildDatasetFromParsedRecords(records, new Map(), `./pojmy/ · ${records.length} pojmů`));
+              return true;
+            }
+          }
         }
-        if (!records.length) return false;
-        loadDataset(buildDatasetFromParsedRecords(records, new Map(), `./pojmy/ · ${records.length} pojmů`));
-        return true;
-      } catch (_) {
-        return false;
+      } catch (_) {}
+
+      if (log.length) {
+        state.lastLoadLog = `Nenalezeno / chyba: ${log.slice(0, 3).join(" | ")}`;
+        console.warn("[Můj Mozek]", state.lastLoadLog);
       }
+      return false;
     }
 
     // Folder Modal & File Input Event Listeners
@@ -4264,6 +4314,7 @@
     folderModalBackdrop.addEventListener("click", closeFolderModal);
     btnBenchmark1000.addEventListener("click", () => {
       state.folderHandle = null;
+      state.lastLoadLog = "";
       loadDataset(generateBenchmarkDataset(1000));
       closeFolderModal();
     });
