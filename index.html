@@ -1,3 +1,4 @@
+html
 <!doctype html>
 <html lang="cs">
 <head>
@@ -529,6 +530,20 @@
       object-fit: contain;
       display: block;
     }
+    .media-caption {
+      padding: 6px 10px 8px;
+      border-top: 1px solid var(--border-soft);
+      font: 400 11px/1.4 var(--font-body);
+      color: var(--muted);
+    }
+    .media-fallback {
+      width: 100%;
+      padding: 18px 12px;
+      border: 1px dashed var(--border);
+      text-align: center;
+      font: 400 11px/1.4 var(--font-mono);
+      color: var(--muted);
+    }
 
     /* Full-cell clickable connections */
     .conn-list {
@@ -1033,18 +1048,19 @@
 
   <!-- LAYER 6: Hidden Folder Input, Drag-Drop Frame & Modal (Ctrl+O) -->
   <input id="folderFallbackInput" type="file" webkitdirectory directory multiple style="display:none">
+  <input id="jsonFileInput" type="file" accept=".json,application/json" style="display:none">
 
   <div id="dropOverlay" aria-hidden="true">
-    <div class="drop-label">Pusť složku pojmů (.md / .json) pro načtení mapy</div>
+    <div class="drop-label">Pusť externí JSON soubor (data.json / info.json) nebo složku .md</div>
   </div>
 
   <div id="folderModalLayer" aria-hidden="true">
     <div id="folderModalBackdrop"></div>
-    <section id="folderModal" role="dialog" aria-modal="true" aria-label="Zdrojová složka pojmů">
+    <section id="folderModal" role="dialog" aria-modal="true" aria-label="Externí zdroj dat (JSON / složka)">
       <div class="card-meta-bar">
         <div class="meta-theme-cell">
           <span class="meta-theme-sq" style="background: var(--search-brown)"></span>
-          <span class="meta-theme-name" id="folderSourceName">Ukázková sada · Genetika</span>
+          <span class="meta-theme-name" id="folderSourceName">Externí JSON · nepřipojeno</span>
         </div>
         <div class="meta-right-group">
           <button type="button" class="meta-action-btn" id="btnCloseFolderModal" title="Zavřít (Esc)">×</button>
@@ -1052,24 +1068,28 @@
       </div>
       <div class="modal-body">
         <p class="modal-desc">
-          Připoj svou složku s poznámkami (<b>.md</b> ve stylu Obsidianu nebo <b>.json</b>) — stačí ji vybrat níže nebo kdykoli přetáhnout přímo na plátno. Při lokálním spuštění se automaticky kontroluje i složka <code>./pojmy/index.json</code>.
+          Mapa po spuštění automaticky hledá externí soubor <code>./data.json</code> nebo <code>./info.json</code> (případně vlastní cestu přes parametr <code>?data=soubor.json</code>). Kdykoli můžeš soubor <b>.json</b> nebo složku <b>.md</b> také přetáhnout přímo na plátno.
         </p>
         <div class="modal-actions">
-          <button type="button" class="art-btn primary" id="btnPickFolder">Vybrat složku pojmů</button>
+          <button type="button" class="art-btn primary" id="btnPickJson">Načíst .json soubor</button>
+          <button type="button" class="art-btn" id="btnPickFolder">Vybrat složku (.md/.json)</button>
           <button type="button" class="art-btn" id="btnReloadFolder" style="display:none">Znovu načíst</button>
-          <button type="button" class="art-btn" id="btnDownloadSample">Stáhnout vzor .md</button>
-          <button type="button" class="art-btn" id="btnResetDemo">Ukázková data</button>
+          <button type="button" class="art-btn" id="btnBenchmark1000">Test 1 000 pojmů</button>
+          <button type="button" class="art-btn" id="btnResetDemo">Základní ukázka</button>
         </div>
-        <pre class="modal-code">---
-title: DNA-polymeráza
-theme: Replikace DNA
-predmet: [biologie]
-en: DNA polymerase
----
-Enzym prodlužující řetězec DNA ve směru 5'→3'.
-
-- Hlavní syntézu provádí DNA-polymeráza III
-- Propojení: [[Replikace DNA|hlavní enzym]], [[Primáza]]</pre>
+        <pre class="modal-code">{
+  "sourceName": "Moje znalosti",
+  "themes": [{ "id": "t-bio", "label": "Biologie", "color": "#4e8a7b" }],
+  "concepts": [{
+    "id": "dna", "title": "DNA", "theme": "t-bio",
+    "def": "Nositel genetické informace.",
+    "image": "img/dna.png",
+    "chart": { "type": "bar", "title": "Páry bází", "data": [{ "label": "A-T", "value": 2 }, { "label": "G-C", "value": 3 }] },
+    "links": [["rna", "přepis do RNA"]]
+  }],
+  "frontier": [{ "id": "f-evo", "title": "Evo-devo", "why": "Navazující oblast." }],
+  "edges": [["dna", "f-evo", "evoluční souvislost"]]
+}</pre>
         <div class="modal-status" id="folderModalStatus"></div>
       </div>
     </section>
@@ -1080,289 +1100,154 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
     "use strict";
 
     /* =====================================================================
-       Default Muted Dark-Harmonizing Theme Palette
+       Default Muted Dark-Harmonizing Theme Palette (16 Distinct Tones)
        ===================================================================== */
     const THEME_PALETTE = [
       "#6282a3", "#4e8a7b", "#a87f52", "#a16070", "#7a8c58",
-      "#846e9e", "#9e6d56", "#4f7d8c", "#6a8569", "#8c7d56"
+      "#846e9e", "#9e6d56", "#4f7d8c", "#6a8569", "#8c7d56",
+      "#6e7fa8", "#588c70", "#a67063", "#7d6b91", "#5c8594",
+      "#96825c"
     ];
 
     /* =====================================================================
-       BUILT-IN FALLBACK DEMO DATASET (10 Themes, 86 Concepts)
+       LEAN FALLBACK SAMPLE (Used only if no external data.json / info.json exists)
        ===================================================================== */
     const DEMO_THEMES = [
-      { id: "t-info",  label: "Genetická informace a DNA",       color: "#6282a3" },
-      { id: "t-repl",  label: "Replikace DNA",                   color: "#4e8a7b" },
-      { id: "t-trx",   label: "Transkripce",                     color: "#a87f52" },
-      { id: "t-trl",   label: "Translace",                       color: "#a16070" },
-      { id: "t-reg",   label: "Regulace genové exprese",         color: "#7a8c58" },
-      { id: "t-cell",  label: "Buněčný cyklus a dělení",         color: "#846e9e" },
-      { id: "t-mut",   label: "Mutace a opravy DNA",             color: "#9e6d56" },
-      { id: "t-bio",   label: "Molekulární biotechnologie",      color: "#4f7d8c" },
-      { id: "t-hered", label: "Dědičnost a populační genetika",  color: "#6a8569" },
-      { id: "t-epi",   label: "Metabolismus a epigenetika",      color: "#8c7d56" }
+      { id: "t-info", label: "Genetická informace a DNA", color: "#6282a3" },
+      { id: "t-repl", label: "Replikace DNA",             color: "#4e8a7b" },
+      { id: "t-trx",  label: "Exprese a přepis",          color: "#a87f52" }
     ];
 
     const DEMO_CONCEPTS = [
-      // t-info (12)
-      { id: "genetic-information", title: "Genetická informace", en: "genetic information", theme: "t-info", predmet: ["biologie"], def: "Soubor instrukcí pro existenci a vývoj živého organismu uložený jako pořadí nukleotidů v DNA (u RNA virů v RNA).", source: "Škola/Maturita/Biologie/04 - Genetika#Genetická informace" },
-      { id: "dna-functions", title: "Funkce DNA", en: "functions of DNA", theme: "t-info", predmet: ["biologie"], def: "Genotypová (uchování a přenos informace), fenotypová (řízení vlastností přes genovou expresi) a evoluční (adaptace přes mutace a výběr).", source: "Škola/Maturita/Biologie/04 - Genetika#Genetická informace" },
-      { id: "double-helix", title: "Dvoušroubovice (B-DNA)", en: "double helix", aliases: ["B-DNA", "Watson Crick"], theme: "t-info", predmet: ["biologie", "chemie"], def: "Pravotočivá šroubovice se dvěma antiparalelními vlákny; báze jsou uvnitř, cukr-fosfátová kostra vně. Objevena roku 1953 (Watson, Crick z dat Wilkinse a Franklinové).", facts: ["1 otáčka = 3,4 nm = 10 bp", "Vzdálenost sousedních bází = 0,34 nm", "Další formy: A-DNA (dehydratace), Z-DNA (levotočivá)"], media: "dvousroubovice-dna.excalidraw", source: "Škola/Maturita/Biologie/04 - Genetika#Trojrozměrná struktura DNA" },
-      { id: "chargaff", title: "Chargaffovo pravidlo", en: "Chargaff's rule", theme: "t-info", predmet: ["biologie", "chemie"], def: "V dvouvláknové DNA platí rovnost molárního zastoupení A = T a G = C. Neplatí pro jednovláknovou RNA.", facts: ["Příklad: 30 % T → 30 % A, zbylých 40 % tvoří G = C = 20 %"], source: "Škola/Maturita/Biologie/04 - Genetika#Objev dvoušroubovice" },
-      { id: "nucleotide", title: "Nukleotid a nukleosid", en: "nucleotide, nucleoside", theme: "t-info", predmet: ["biologie", "chemie"], def: "Stavební jednotka nukleových kyselin. Báze + cukr tvoří nukleosid; připojením fosfátu vzniká nukleotid.", facts: ["Příklady: adenosin (nukleosid), AMP, dAMP, ATP"], source: "Škola/Maturita/Biologie/04 - Genetika#Nukleotid" },
-      { id: "dna-vs-rna", title: "DNA vs. RNA", en: "DNA vs. RNA", theme: "t-info", predmet: ["biologie", "chemie"], def: "DNA je dvouvláknová, obsahuje deoxyribózu (bez OH na 2' uhlíku) a báze A, T, G, C. RNA je jednovláknová, obsahuje ribózu a místo tyminu má uracil (U).", source: "Škola/Maturita/Biologie/04 - Genetika#DNA vs. RNA" },
-      { id: "phosphodiester", title: "Fosfodiesterová vazba", en: "phosphodiester bond", theme: "t-info", predmet: ["biologie", "chemie"], def: "Kovalentní spojení sousedních nukleotidů v řetězci: fosfát spojuje 5' uhlík jednoho cukru s 3' uhlíkem následujícího přes dvě esterové vazby.", source: "Škola/Maturita/Biologie/04 - Genetika#Fosfodiesterová vazba" },
-      { id: "polarity", title: "Polarita 5' a 3'", en: "strand polarity", theme: "t-info", predmet: ["biologie"], def: "Polynukleotidový řetězec má odlišný 5' a 3' konec. Všechny polymerázy (DNA, RNA i primáza) prodlužují řetězec výhradně ve směru 5'→3'.", source: "Škola/Maturita/Biologie/04 - Genetika#Fosfodiesterová vazba" },
-      { id: "complementarity", title: "Komplementarita bází", en: "base complementarity", theme: "t-info", predmet: ["biologie", "chemie"], def: "Specifické párování větší purinové báze (A, G) s menší pyrimidinovou (T, C; v RNA A s U). Základ replikace, transkripce i párování kodon–antikodon.", source: "Škola/Maturita/Biologie/04 - Genetika#Trojrozměrná struktura DNA" },
-      { id: "hbonds", title: "Vodíkové vazby A–T a G–C", en: "hydrogen bonds", theme: "t-info", predmet: ["biologie", "chemie"], def: "Nekovalentní vazby držící dvě vlákna DNA pohromadě. Pár A–T drží 2 vodíkové vazby, pár G–C drží 3 vodíkové vazby.", facts: ["Jsou výrazně slabší než kovalentní vazby → enzymy mohou vlákna oddělit bez rozpadu kostry"], source: "Škola/Maturita/Biologie/04 - Genetika#Trojrozměrná struktura DNA" },
-      { id: "grooves", title: "Velký a malý žlábek", en: "major and minor groove", theme: "t-info", predmet: ["biologie"], status: "conflict", conflict: { oldText: "Velký žlábek = minor groove, malý žlábek = major groove", oldSource: "Škola/Biologie/04 - Genetika (starší zápisek)", newText: "Velký žlábek = major groove, malý žlábek = minor groove", newSource: "Škola/Maturita/Biologie/Oprava poznámek", suggestion: "Přijmout novější — anglické názvy v původním zdroji byly prohozené." }, def: "Vinutí dvoušroubovice vytváří na povrchu DNA dva různě široké zářezy – velký (major groove) a malý (minor groove).", source: "Škola/Maturita/Biologie/04 - Genetika#Trojrozměrná struktura DNA" },
-      { id: "sequence-function", title: "Sekvence → struktura → funkce", en: "sequence determines function", theme: "t-info", predmet: ["biologie"], def: "Lineární pořadí nukleotidů určuje pořadí aminokyselin v proteinu, to určuje jeho 3D strukturu a ta zajišťuje biologickou funkci.", source: "Škola/Maturita/Biologie/04 - Genetika#Od sekvence k funkci" },
-
-      // t-repl (10)
-      { id: "replication", title: "Replikace DNA", en: "DNA replication", theme: "t-repl", predmet: ["biologie"], def: "Kopírování DNA před buněčným dělením: vlákna se oddělí a každé slouží jako templát pro syntézu komplementárního partnera.", source: "Škola/Maturita/Biologie/04 - Genetika#Replikace DNA" },
-      { id: "semiconservative", title: "Semikonzervativní replikace", en: "semiconservative replication", theme: "t-repl", predmet: ["biologie"], def: "Po skončení replikace obsahuje každá dceřiná dvoušroubovice jedno původní (rodičovské) a jedno nově syntetizované vlákno.", source: "Škola/Maturita/Biologie/04 - Genetika#Semikonzervativní princip" },
-      { id: "ori", title: "ori, bublina a vidlice", en: "origin, replication bubble, fork", aliases: ["replikační vidlice"], theme: "t-repl", predmet: ["biologie"], def: "Replikace začíná v místech ori bohatých na páry A–T, vzniká replikační bublina a dvě protisměrné replikační vidlice tvaru Y.", media: "replikacni-vidlice.excalidraw", source: "Škola/Maturita/Biologie/04 - Genetika#Počátek replikace" },
-      { id: "dna-pol", title: "DNA-polymeráza (I a III)", en: "DNA polymerase", theme: "t-repl", predmet: ["biologie"], def: "Enzym prodlužující řetězec DNA výhradně ve směru 5'→3' od volného 3'-OH konce. Sama neumí začít de novo.", facts: ["DNA-polymeráza III: hlavní syntéza od primeru", "DNA-polymeráza I: odstraní RNA-primer (5'→3' exonukleáza) a doplní DNA", "Substráty: dNTP (odštěpuje se pyrofosfát)"], source: "Škola/Maturita/Biologie/04 - Genetika#Enzymy replikace" },
-      { id: "primase", title: "Primáza a RNA-primer", en: "primase, RNA primer", theme: "t-repl", predmet: ["biologie"], def: "DNA-primáza (DNA-dependentní RNA-polymeráza) syntetizuje krátký RNA-primer s volným 3'-OH koncem, od něhož začne DNA-polymeráza.", facts: ["Pozor: i přes název DNA-primáza je to RNA-polymeráza"], source: "Škola/Maturita/Biologie/04 - Genetika#Primery a primáza" },
-      { id: "leading-lagging", title: "Vedoucí a opožďující se řetězec", en: "leading and lagging strand", theme: "t-repl", predmet: ["biologie"], def: "Kvůli antiparalelním vláknům a směru syntézy 5'→3' vzniká vedoucí řetězec průběžně (1 primer) a opožďující se přerušovaně (primer na každý fragment).", source: "Škola/Maturita/Biologie/04 - Genetika#Vedoucí a opožďující se řetězec" },
-      { id: "okazaki", title: "Okazakiho fragmenty", en: "Okazaki fragments", theme: "t-repl", predmet: ["biologie"], def: "Krátké úseky DNA syntetizované na opožďujícím se řetězci. Syntéza každého končí u primeru předchozího fragmentu.", facts: ["Prokaryota: 1000–2000 nt", "Eukaryota: 100–200 nt"], source: "Škola/Maturita/Biologie/04 - Genetika#Vedoucí a opožďující se řetězec" },
-      { id: "ligase", title: "DNA-ligáza", en: "DNA ligase", theme: "t-repl", predmet: ["biologie"], def: "Enzym, který kovalentně spojí dokončené fragmenty (zacelí jednovláknové zářezy) za spotřeby energie z ATP přes meziprodukt enzym-AMP.", source: "Škola/Maturita/Biologie/04 - Genetika#Odstranění primerů" },
-      { id: "sanger", title: "Sangerovo sekvenování", en: "Sanger sequencing", theme: "t-repl", predmet: ["biologie"], def: "Metoda čtení sekvence DNA pomocí syntézy náhodně zastavované ddNTP; vzniklé fragmenty rozdělí podle délky gelová elektroforéza.", facts: ["1975: vznik metody", "1977: první osekvenovaný genom ΦX174 (5386 bp)", "Frederick Sanger: 2 Nobelovy ceny (1958, 1980)"], source: "Škola/Maturita/Biologie/04 - Genetika#Sangerovo sekvenování" },
-      { id: "ddntp", title: "Dideoxynukleotidy (ddNTP)", en: "dideoxynucleotides", aliases: ["ddGTP", "ddATP"], theme: "t-repl", predmet: ["biologie", "chemie"], def: "Nukleotidy postrádající OH skupinu na 3' uhlíku. Po jejich náhodném zařazení nemá polymeráza na co navázat další nukleotid a řetězec okamžitě končí.", source: "Škola/Maturita/Biologie/04 - Genetika#Sangerovo sekvenování" },
-
-      // t-trx (7)
-      { id: "central-dogma", title: "Centrální dogma", en: "central dogma", theme: "t-trx", predmet: ["biologie"], def: "Základní směr toku genetické informace: DNA → DNA (replikace) a DNA → RNA → protein (exprese). Zvláštní výjimkou je reverzní transkripce.", source: "Škola/Maturita/Biologie/04 - Genetika#Centrální dogma" },
-      { id: "transcription", title: "Transkripce", en: "transcription", theme: "t-trx", predmet: ["biologie"], def: "Přepis úseku jednoho vlákna DNA do mobilnější molekuly RNA ve směru 5'→3'. Nepotřebuje primer, substráty jsou ATP, CTP, UTP, GTP.", source: "Škola/Maturita/Biologie/04 - Genetika#Transkripce" },
-      { id: "rna-pol", title: "RNA-polymeráza", en: "RNA polymerase", theme: "t-trx", predmet: ["biologie"], def: "DNA-dependentní RNA-polymeráza; umí zahájit syntézu bez primeru. U eukaryot existují 3 typy: Pol I (rRNA), Pol II (mRNA), Pol III (tRNA).", source: "Škola/Maturita/Biologie/04 - Genetika#Transkripce u eukaryot" },
-      { id: "promoter", title: "Promotor", en: "promoter", theme: "t-trx", predmet: ["biologie"], status: "conflict", conflict: { oldText: "Bakteriální -35 box má sekvenci CTGTTGACA", oldSource: "Škola/Biologie/04 - Genetika (výpis ze zdroje)", newText: "Obvyklý konsenzus bakteriálního -35 boxu je TTGACA", newSource: "Škola/Maturita/Biologie/Konzultace 2026", suggestion: "Sloučit / přijmout kratší konsenzus TTGACA (původní zápisek zřejmě opsal delší úsek z obrázku)." }, def: "Regulační sekvence DNA určující začátek transkripce a výběr templátového vlákna. U bakterií obsahuje -35 a -10 box (TATAAT); u eukaryot BRE, TATA, Inr, DPE.", source: "Škola/Maturita/Biologie/04 - Genetika#Transkripce u prokaryot" },
-      { id: "sigma", title: "Faktor σ a holoenzym", en: "sigma factor", aliases: ["sigma", "holoenzym"], theme: "t-trx", predmet: ["biologie"], def: "Prokaryotní podjednotka, která s jádrem RNA-polymerázy tvoří holoenzym, vyhledá promotor a po spojení prvních ~10 nt se uvolní.", source: "Škola/Maturita/Biologie/04 - Genetika#Transkripce u prokaryot" },
-      { id: "hnrna", title: "hnRNA a úpravy transkriptu", en: "pre-mRNA, hnRNA", aliases: ["5' čepička", "poly-A konec", "CBC"], theme: "t-trx", predmet: ["biologie"], def: "Primární eukaryotní transkript. Před exportem z jádra projde třemi úpravami: 5' čepička (po 25–30 nt), poly-A ocas (~250 adeninů) a sestřih.", source: "Škola/Maturita/Biologie/04 - Genetika#Úpravy primárního transkriptu" },
-      { id: "splicing", title: "Sestřih a alternativní sestřih", en: "splicing, alternative splicing", aliases: ["exony", "introny"], theme: "t-trx", predmet: ["biologie"], def: "Vystřižení nekódujících intronů a spojení exonů (objeveno 1977). Alternativní sestřih (5 typů) tvoří z jednoho genu různé varianty proteinu (např. faktor VIII, β-globin).", source: "Škola/Maturita/Biologie/04 - Genetika#Sestřih RNA" },
-
-      // t-trl (4)
-      { id: "translation", title: "Translace", en: "translation", theme: "t-trl", predmet: ["biologie"], def: "Překlad informace z mRNA do pořadí aminokyselin v polypeptidu na ribozomu. Probíhá ve třech fázích: iniciace, elongace, terminace.", facts: ["U prokaryot může začít už během transkripce (nemají jádro)", "Potřebuje 40–60 různých tRNA"], source: "Škola/Maturita/Biologie/04 - Genetika#Translace" },
-      { id: "genetic-code", title: "Genetický kód", en: "genetic code", aliases: ["kodon", "antikodon", "posun rámce"], theme: "t-trl", predmet: ["biologie"], def: "Systém 64 tripletů (kodonů): 61 kóduje 20 aminokyselin, 3 jsou stop kodony (UAA, UAG, UGA). Start kodon je AUG (Met).", facts: ["Tripletový, nepřekrývající se, bez interpunkce", "Degenerovaný (redundantní) a téměř univerzální", "Indel 1–2 bp posune čtecí rámec; indel 3 bp ne"], source: "Škola/Maturita/Biologie/04 - Genetika#Genetický kód" },
-      { id: "trna", title: "tRNA a syntetázy", en: "tRNA, aminoacyl-tRNA synthetase", theme: "t-trl", predmet: ["biologie"], def: "Adaptérové molekuly (70–95 nt) ve tvaru trojlístku s antikodonem. Aminoacyl-tRNA syntetázy kovalentně vážou aminokyselinu na jejich 3' konec.", media: "trna-trojlistek.excalidraw", source: "Škola/Maturita/Biologie/04 - Genetika#tRNA" },
-      { id: "ribosome", title: "Ribozom (místa A, P, E)", en: "ribosome A/P/E sites", theme: "t-trl", predmet: ["biologie"], def: "Místo syntézy proteinů. Místo A přijímá aminoacyl-tRNA, místo P drží rostoucí polypeptid a místo E propouští prázdnou tRNA ven.", facts: ["U prokaryot start určuje Shine-Dalgarnova sekvence (~7 nt před AUG)", "Peptidovou vazbu katalyzuje peptidyltransferáza podjednotky 50S", "Elongace: EF-Tu, EF-Ts, EF-G (hydrolýza GTP)"], media: "ribozom-ape.excalidraw", source: "Škola/Maturita/Biologie/04 - Genetika#Ribozom" },
-
-      // t-reg (3)
-      { id: "regulation", title: "Regulace genové exprese", en: "gene regulation", theme: "t-reg", predmet: ["biologie"], def: "Geny se exprimují jen tehdy, když jsou jejich produkty potřeba. Šetří energii a řídí buněčnou diferenciaci i reakce na prostředí.", source: "Škola/Maturita/Biologie/04 - Genetika#Regulace genové exprese" },
-      { id: "housekeeping", title: "Provozní geny", en: "housekeeping genes", theme: "t-reg", predmet: ["biologie"], def: "Geny využívané trvale ve všech buňkách bez ohledu na vnější podmínky.", source: "Škola/Maturita/Biologie/04 - Genetika#Regulace genové exprese" },
-      { id: "induction-repression", title: "Indukce a represe", en: "induction, repression", theme: "t-reg", predmet: ["biologie"], def: "Indukce zapíná expresi genu, represe ji vypíná. Umožňuje reakci na změny okolí i opravu DNA či eliminaci infekce.", source: "Škola/Maturita/Biologie/04 - Genetika#Regulace genové exprese" },
-
-      // t-cell (10) — Buněčný cyklus a dělení
-      { id: "cell-cycle", title: "Buněčný cyklus", en: "cell cycle", aliases: ["interfáze", "G1", "S fáze", "G2"], theme: "t-cell", predmet: ["biologie"], def: "Sled fází života buňky od vzniku po dělení: interfáze (G1, S — replikace DNA, G2) a M-fáze (jaderné a buněčné dělení).", facts: ["G0 fáze: buňky se přestaly dělit (např. neurony)", "V S-fázi se zdvojnásobí obsah DNA ze 2c na 4c"], source: "Škola/Maturita/Biologie/03 - Buněčný cyklus" },
-      { id: "mitosis", title: "Mitóza", en: "mitosis", aliases: ["profáze", "metafáze", "anafáze", "telofáze"], theme: "t-cell", predmet: ["biologie"], def: "Nepřímé buněčné dělení zajišťující vznik dvou geneticky shodných dceřiných buněk se stejným počtem chromozomů (2n → 2n).", facts: ["Fáze: profáze, metafáze, anafáze, telofáze + cytokineze"], source: "Škola/Maturita/Biologie/03 - Buněčný cyklus#Mitóza" },
-      { id: "meiosis", title: "Meióza", en: "meiosis", aliases: ["redukční dělení", "gamety"], theme: "t-cell", predmet: ["biologie"], def: "Redukční dělení při tvorbě pohlavních buněk (gamet), kdy ze 2n buňky vznikají 4 geneticky rozdílné haploidní buňky (n).", facts: ["Dvě dělení za sebou: heterotypické (redukční) a homeotypické (ekvační)"], source: "Škola/Maturita/Biologie/03 - Buněčný cyklus#Meióza" },
-      { id: "crossing-over", title: "Crossing-over", en: "crossing-over", aliases: ["rekombinace", "chiazma"], theme: "t-cell", predmet: ["biologie"], def: "Výměna odpovídajících úseků nesesterských chromatid homologních chromozomů v profázi I meiózy. Zvyšuje genetickou variabilitu.", source: "Škola/Maturita/Biologie/03 - Buněčný cyklus#Meióza" },
-      { id: "chromatin", title: "Chromatin a nukleozom", en: "chromatin, nucleosome", aliases: ["histony", "euchromatin", "heterochromatin"], theme: "t-cell", predmet: ["biologie"], def: "Komplex DNA a bílkovin histonů v jádře eukaryot. Základní balicí jednotkou je nukleozom (oktamer histonů + ~147 bp DNA).", facts: ["Euchromatin: rozvolněný, transkripčně aktivní", "Heterochromatin: kondenzovaný, většinou neaktivní"], source: "Škola/Maturita/Biologie/03 - Buněčný cyklus#Chromatin" },
-      { id: "chromosome", title: "Chromozom a karyotyp", en: "chromosome, karyotype", aliases: ["autozomy", "gonozomy"], theme: "t-cell", predmet: ["biologie"], def: "Vysoce kondenzovaná molekula DNA viditelná při dělení. Karyotyp je kompletní soubor chromozomů druhu (člověk: 46 = 22 párů autozomů + XX/XY).", source: "Škola/Maturita/Biologie/03 - Buněčný cyklus#Chromozomy" },
-      { id: "telomere", title: "Telomery a telomeráza", en: "telomeres, telomerase", theme: "t-cell", predmet: ["biologie"], def: "Opakující se ochranné sekvence na koncích eukaryotních chromozomů (TTAGGG), které brání ztrátě genů při replikaci. Telomeráza je prodlužuje v zárodečných a kmenových buňkách.", source: "Škola/Maturita/Biologie/03 - Buněčný cyklus#Telomery" },
-      { id: "centromere", title: "Centromera a kinetochor", en: "centromere, kinetochore", aliases: ["dělicí vřeténko"], theme: "t-cell", predmet: ["biologie"], def: "Zúžené místo chromozomu spojující sesterské chromatidy. Na kinetochor se v metafázi upínají mikrotubuly dělicího vřeténka.", source: "Škola/Maturita/Biologie/03 - Buněčný cyklus#Stavba chromozomu" },
-      { id: "checkpoints", title: "Kontrolní body a cykliny", en: "cell cycle checkpoints, CDK", aliases: ["cyklin", "CDK"], theme: "t-cell", predmet: ["biologie"], def: "Regulační uzly (G1/S, G2/M, M) hlídající integritu DNA a správné připojení chromozomů. Řízeny komplexy cyklinů a kináz CDK.", source: "Škola/Maturita/Biologie/03 - Buněčný cyklus#Regulace" },
-      { id: "apoptosis", title: "Apoptóza", en: "apoptosis", aliases: ["programovaná buněčná smrt"], theme: "t-cell", predmet: ["biologie"], def: "Řízená, čistá buněčná sebevražda bez zánětu okolí. Odstraňuje poškozené, infikované či nepotřebné buňky během vývoje.", source: "Škola/Maturita/Biologie/03 - Buněčný cyklus#Apoptóza" },
-
-      // t-mut (10) — Mutace a opravy DNA
-      { id: "point-mutation", title: "Bodové mutace", en: "point mutations", aliases: ["substituce", "missense", "nonsense"], theme: "t-mut", predmet: ["biologie"], def: "Změna jednoho páru bází v DNA. Může být tichá (stejná AK), missense (jiná AK) nebo nonsense (předčasný stop kodon).", source: "Škola/Maturita/Biologie/05 - Mutace#Bodové mutace" },
-      { id: "frameshift", title: "Posun čtecího rámce", en: "frameshift mutation", aliases: ["indel", "inzerce", "delece"], theme: "t-mut", predmet: ["biologie"], def: "Vložení (inzerce) či ztráta (delece) počtu bází nedělitelného třemi změní všechny následující triplety a většinou vede k nefunkčnímu proteinu.", source: "Škola/Maturita/Biologie/05 - Mutace#Frameshift" },
-      { id: "chromosomal-aberration", title: "Chromozomové aberace", en: "chromosomal aberrations", aliases: ["translokace", "inverze", "duplikace"], theme: "t-mut", predmet: ["biologie"], def: "Strukturní přestavby větších úseků chromozomů: delece, duplikace, inverze a translokace (např. Filadelfský chromozom).", source: "Škola/Maturita/Biologie/05 - Mutace#Aberace" },
-      { id: "polyploidy", title: "Polyploidie a aneuploidie", en: "polyploidy, aneuploidy", aliases: ["trizomie", "Downův syndrom"], theme: "t-mut", predmet: ["biologie"], def: "Genomové mutace měnící počet chromozomů. Polyploidie násobí celé sady (3n, 4n — běžná u rostlin), aneuploidie mění počet jednotlivých chromozomů (trizomie 21).", source: "Škola/Maturita/Biologie/05 - Mutace#Genomové mutace" },
-      { id: "mutagens", title: "Mutageny", en: "mutagens", aliases: ["UV záření", "karcinogeny"], theme: "t-mut", predmet: ["biologie", "chemie"], def: "Fyzikální (UV, ionizující záření), chemické (deaminační činidla, interkalátory) a biologické (viry, transpozony) faktory zvyšující frekvenci mutací.", source: "Škola/Maturita/Biologie/05 - Mutace#Mutageny" },
-      { id: "dna-repair", title: "Opravné mechanismy DNA", en: "DNA repair mechanisms", theme: "t-mut", predmet: ["biologie"], def: "Soubor enzymatických drah neustále opravujících chyby replikace i poškození zářením či volnými radikály, čímž udržují stabilitu genomu.", source: "Škola/Maturita/Biologie/05 - Mutace#Opravy DNA" },
-      { id: "mismatch-repair", title: "Mismatch repair", en: "mismatch repair", aliases: ["MMR", "korektura"], theme: "t-mut", predmet: ["biologie"], def: "Poreplikační oprava nesprávně spárovaných bází, které unikly korektorské aktivitě DNA-polymerázy. Rozpoznává nově syntetizované vlákno.", source: "Škola/Maturita/Biologie/05 - Mutace#Opravy DNA" },
-      { id: "excision-repair", title: "Excisní oprava (BER a NER)", en: "base & nucleotide excision repair", aliases: ["BER", "NER", "thyminové dimery"], theme: "t-mut", predmet: ["biologie"], def: "BER vystřihuje jednotlivé poškozené báze, NER odstraňuje delší poškozené úseky (např. thyminové dimery po UV záření) a mezeru doplní polymeráza s ligázou.", source: "Škola/Maturita/Biologie/05 - Mutace#Opravy DNA" },
-      { id: "oncogenes", title: "Onkogeny a tumor supresory", en: "oncogenes, tumor suppressors", aliases: ["protoonkogeny", "rakovina"], theme: "t-mut", predmet: ["biologie"], def: "Protoonkogeny stimulují dělení (jejich mutace = plyn na podlaze); tumor supresory dělení brzdí (ztráta funkce obou alel = selhání brzd).", source: "Škola/Maturita/Biologie/05 - Mutace#Nádorová biologie" },
-      { id: "p53", title: "Protein p53", en: "p53 tumor suppressor", aliases: ["strážce genomu"], theme: "t-mut", predmet: ["biologie"], def: "Transkripční faktor přezdívaný „strážce genomu“. Při poškození DNA zastaví buněčný cyklus v G1 pro opravu, nebo spustí apoptózu.", source: "Škola/Maturita/Biologie/05 - Mutace#p53" },
-
-      // t-bio (10) — Molekulární biotechnologie
-      { id: "pcr", title: "PCR (polymerázová řetězová reakce)", en: "polymerase chain reaction", aliases: ["Taq polymeráza", "denaturace"], theme: "t-bio", predmet: ["biologie", "chemie"], def: "In vitro namnožení cílového úseku DNA v desítkách tepelných cyklů (denaturace ~95 °C, annealing primerů, elongace termostabilní Taq polymerázou).", facts: ["Za 30 cyklů vznikne přes miliarda kopií úseku"], source: "Škola/Maturita/Biologie/06 - Biotechnologie#PCR" },
-      { id: "gel-electrophoresis", title: "Gelová elektroforéza", en: "gel electrophoresis", aliases: ["agarózový gel"], theme: "t-bio", predmet: ["biologie", "chemie"], def: "Dělení fragmentů DNA (záporný náboj fosfátů) v elektrickém poli skrz póry gelu. Kratší fragmenty putují k anodě rychleji než delší.", source: "Škola/Maturita/Biologie/06 - Biotechnologie#Elektroforéza" },
-      { id: "restriction-enzymes", title: "Restrikční endonukleázy", en: "restriction enzymes", aliases: ["restriktázy", "lepivé konce"], theme: "t-bio", predmet: ["biologie"], def: "Bakteriální enzymy štěpící DNA v přesných palindromických sekvencích (4–8 bp). Vytvářejí tupé nebo přečnívající „lepivé“ konce pro klonování.", source: "Škola/Maturita/Biologie/06 - Biotechnologie#Restriktázy" },
-      { id: "plasmid", title: "Plazmid a vektor", en: "plasmid, vector", theme: "t-bio", predmet: ["biologie"], def: "Malá kruhová mimojaderná DNA bakterií nesoucí doplňkové geny (např. rezistenci k antibiotikům). V laboratoři slouží jako nosič (vektor) pro přenos cizích genů.", source: "Škola/Maturita/Biologie/06 - Biotechnologie#Plazmidy" },
-      { id: "recombinant-dna", title: "Rekombinantní DNA", en: "recombinant DNA", aliases: ["inzulin"], theme: "t-bio", predmet: ["biologie"], def: "Molekula DNA složená z úseků různých organismů pomocí restriktáz a DNA-ligázy. Umožňuje např. produkci lidského inzulinu bakteriemi E. coli.", source: "Škola/Maturita/Biologie/06 - Biotechnologie#Rekombinantní DNA" },
-      { id: "crispr", title: "CRISPR-Cas9", en: "CRISPR-Cas9 gene editing", aliases: ["editace genomu", "gRNA"], theme: "t-bio", predmet: ["biologie"], def: "Přesné molekulární nůžky převzaté z bakteriální imunity. Vodící RNA (gRNA) zavede endonukleázu Cas9 přesně na zvolenou sekvenci DNA pro cílený střih a úpravu.", source: "Škola/Maturita/Biologie/06 - Biotechnologie#CRISPR" },
-      { id: "ngs", title: "Sekvenování nové generace (NGS)", en: "next-generation sequencing", aliases: ["Illumina"], theme: "t-bio", predmet: ["biologie"], def: "Masivně paralelní čtení milionů krátkých fragmentů DNA najednou. Zlevnilo přečtení lidského genomu z miliard dolarů pod tisíc dolarů.", source: "Škola/Maturita/Biologie/06 - Biotechnologie#NGS" },
-      { id: "cdna", title: "cDNA a reverzní transkriptáza", en: "cDNA, reverse transcriptase", aliases: ["RT-PCR"], theme: "t-bio", predmet: ["biologie"], def: "Komplementární DNA přepsaná z vyzrálé mRNA enzymem reverzní transkriptázou. Neobsahuje introny, takže ji mohou exprimovat i bakterie.", source: "Škola/Maturita/Biologie/06 - Biotechnologie#cDNA" },
-      { id: "cloning", title: "Klonování genů a organismů", en: "cloning", aliases: ["ovce Dolly"], theme: "t-bio", predmet: ["biologie"], def: "Vytváření geneticky identických kopií úseků DNA (v bakteriích) nebo celých organismů (přenos jádra somatické buňky do bezjaderného vajíčka).", source: "Škola/Maturita/Biologie/06 - Biotechnologie#Klonování" },
-      { id: "gmo", title: "GMO a transgenní organismy", en: "GMO, transgenic organisms", theme: "t-bio", predmet: ["biologie"], def: "Organismy s cíleně upravenou genetickou výbavou (např. Bt-kukuřice, zlatá rýže obohacená o provitamin A nebo modelové myši).", source: "Škola/Maturita/Biologie/06 - Biotechnologie#GMO" },
-
-      // t-hered (10) — Dědičnost a populační genetika
-      { id: "allele", title: "Alela, genotyp a fenotyp", en: "allele, genotype, phenotype", aliases: ["homozygot", "heterozygot", "lokus"], theme: "t-hered", predmet: ["biologie"], def: "Alela je konkrétní forma genu na daném lokusu. Genotyp je soubor alel jedince (AA, Aa, aa), fenotyp jeho projevené znaky v interakci s prostředím.", source: "Škola/Maturita/Biologie/07 - Dědičnost#Základní pojmy" },
-      { id: "mendel-laws", title: "Mendelovy zákony", en: "Mendel's laws of inheritance", aliases: ["uniformita", "segregace", "volná kombinovatelnost"], theme: "t-hered", predmet: ["biologie"], def: "Tři pravidla přenosu znaků: 1. uniformita F1 (hybridů), 2. štěpení alel v F2 (3:1 / 1:2:1), 3. nezávislá kombinovatelnost vloh ležících na různých chromozomech.", source: "Škola/Maturita/Biologie/07 - Dědičnost#Mendel" },
-      { id: "dominance", title: "Dominance a kodominance", en: "dominance, codominance", aliases: ["krevní skupiny AB0", "intermediarita"], theme: "t-hered", predmet: ["biologie"], def: "Vztahy mezi alelami téhož genu: úplná dominance (Aa = AA), neúplná dominance (mezistupeň) a kodominance (obě alely se projeví nezávisle, např. krevní skupina AB).", source: "Škola/Maturita/Biologie/07 - Dědičnost#Interakce alel" },
-      { id: "sex-linkage", title: "Dědičnost vázaná na pohlaví", en: "sex-linked inheritance", aliases: ["hemofilie", "daltonismus", "gonozomální"], theme: "t-hered", predmet: ["biologie"], def: "Přenos genů ležících na pohlavním chromozomu X (hemofilie, barvoslepost). Muži jsou hemizygoti (XY), proto se u nich recesivní alela na X vždy projeví.", source: "Škola/Maturita/Biologie/07 - Dědičnost#Gonozomy" },
-      { id: "gene-linkage", title: "Vazba genů (Morganovy zákony)", en: "genetic linkage, Morgan's laws", aliases: ["centimorgan", "genetická mapa"], theme: "t-hered", predmet: ["biologie"], def: "Geny na stejném chromozomu se dědí společně. Síla vazby klesá se vzdáleností genů, protože mezi nimi častěji proběhne crossing-over.", source: "Škola/Maturita/Biologie/07 - Dědičnost#Morgan" },
-      { id: "polygenic", title: "Polygenní dědičnost", en: "polygenic inheritance", aliases: ["kvantitativní znaky", "dědivost"], theme: "t-hered", predmet: ["biologie"], def: "Znak ovlivněný mnoha geny malého účinku a výrazně i prostředím (výška postavy, barva kůže, krevní tlak). V populaci vykazuje Gaussovu křivku.", source: "Škola/Maturita/Biologie/07 - Dědičnost#Polygenní znaky" },
-      { id: "pedigree", title: "Rodokmenová analýza", en: "pedigree analysis", aliases: ["genealogie", "přenašeč"], theme: "t-hered", predmet: ["biologie"], def: "Sledování výskytu dědičného znaku či choroby napříč generacemi rodiny k určení typu dědičnosti (autozomální/gonozomální, dominantní/recesivní).", source: "Škola/Maturita/Biologie/07 - Dědičnost#Rodokmeny" },
-      { id: "hardy-weinberg", title: "Hardy-Weinbergova rovnováha", en: "Hardy-Weinberg equilibrium", aliases: ["p2+2pq+q2=1", "panmixie"], theme: "t-hered", predmet: ["biologie"], def: "V ideální velké panmiktické populaci bez selekce, mutací a migrace zůstávají četnosti alel (p + q = 1) i genotypů (p² + 2pq + q² = 1) v generacích stálé.", source: "Škola/Maturita/Biologie/07 - Populační genetika#HWR" },
-      { id: "genetic-drift", title: "Genetický drift", en: "genetic drift", aliases: ["efekt hrdla lahve", "efekt zakladatele"], theme: "t-hered", predmet: ["biologie"], def: "Náhodný posun frekvencí alel v malých populacích nesouvisející s výhodností znaku. Silně působí při efektu hrdla lahve nebo efektu zakladatele.", source: "Škola/Maturita/Biologie/07 - Populační genetika#Drift" },
-      { id: "natural-selection", title: "Přírodní výběr", en: "natural selection", aliases: ["selekce", "fitness", "evoluce"], theme: "t-hered", predmet: ["biologie"], def: "Směrovaný evoluční proces upřednostňující jedince s vyšší biologickou zdatností (fitness), kteří zanechají více plodných potomků.", source: "Škola/Maturita/Biologie/07 - Populační genetika#Selekce" },
-
-      // t-epi (10) — Metabolismus a epigenetika
-      { id: "epigenetics", title: "Epigenetika", en: "epigenetics", theme: "t-epi", predmet: ["biologie"], def: "Dědičné změny genové exprese, které nemění samotnou sekvenci bází DNA, ale ovlivňují dostupnost chromatinu pro transkripci.", source: "Škola/Maturita/Biologie/08 - Epigenetika#Úvod" },
-      { id: "dna-methylation", title: "Metylace DNA", en: "DNA methylation", aliases: ["CpG ostrůvky"], theme: "t-epi", predmet: ["biologie", "chemie"], def: "Připojení methylové skupiny (-CH₃) na cytozin v CpG ostrůvcích promotorů. Obvykle trvale umlčuje přepis daného genu (např. imprinting, inaktivace X).", source: "Škola/Maturita/Biologie/08 - Epigenetika#Metylace" },
-      { id: "histone-mod", title: "Modifikace histonů", en: "histone modifications", aliases: ["acetylace", "deacetylace"], theme: "t-epi", predmet: ["biologie", "chemie"], def: "Chemické značky na koncích histonů. Acetylace ruší kladný náboj, rozvolňuje chromatin (euchromatin) a zapíná transkripci.", source: "Škola/Maturita/Biologie/08 - Epigenetika#Histony" },
-      { id: "lac-operon", title: "Lac operon", en: "lac operon", aliases: ["operátor", "represor", "laktóza"], theme: "t-epi", predmet: ["biologie"], def: "Inducibilní bakteriální operon (E. coli) pro rozklad laktózy. Přítomnost allolaktózy inaktivuje represor a spustí transkripci genů lacZ, lacY, lacA.", source: "Škola/Maturita/Biologie/08 - Operony#Lac" },
-      { id: "trp-operon", title: "Trp operon", en: "trp operon", aliases: ["tryptofan", "korepresor"], theme: "t-epi", predmet: ["biologie"], def: "Represibilní bakteriální operon pro syntézu tryptofanu. Nadbytek tryptofanu funguje jako korepresor, aktivuje represor a vypne syntézu.", source: "Škola/Maturita/Biologie/08 - Operony#Trp" },
-      { id: "noncoding-rna", title: "Nekódující RNA (miRNA, siRNA)", en: "non-coding RNA, RNAi", aliases: ["RNA interference", "RISC"], theme: "t-epi", predmet: ["biologie"], def: "Krátké molekuly RNA, které se nepředkládají do proteinu, ale vážou se na cílovou mRNA a blokují její translaci nebo ji navádějí k rozštěpení (RNAi).", source: "Škola/Maturita/Biologie/08 - Epigenetika#ncRNA" },
-      { id: "atp-gtp", title: "ATP a GTP v genetice", en: "ATP and GTP energy", theme: "t-epi", predmet: ["biologie", "chemie"], def: "Energetická platidla buněčných procesů. DNA-ligáza a aminoacyl-tRNA syntetázy spotřebují ATP; elongační faktory translace na ribozomu hydrolyzují GTP.", source: "Škola/Maturita/Biologie/08 - Metabolismus#ATP" },
-      { id: "mitochondrial-dna", title: "Mitochondriální DNA (mtDNA)", en: "mitochondrial DNA", aliases: ["matroklinní dědičnost", "endosymbióza"], theme: "t-epi", predmet: ["biologie"], def: "Kruhová dvouvláknová DNA uvnitř mitochondrií bez histonů. U člověka se dědí výhradně po matce (vajíčkem) a dokládá endosymbiotický původ.", source: "Škola/Maturita/Biologie/08 - Mimojaderná dědičnost" },
-      { id: "retrovirus", title: "Retroviry", en: "retroviruses", aliases: ["HIV", "provirus"], theme: "t-epi", predmet: ["biologie"], def: "RNA viry (např. HIV), které pomocí vlastní reverzní transkriptázy přepisují svou RNA do DNA a začleňují ji integrázou do genomu hostitele.", source: "Škola/Maturita/Biologie/08 - Viry#Retroviry" },
-      { id: "transposons", title: "Transpozony", en: "transposons", aliases: ["skákající geny", "McClintock"], theme: "t-epi", predmet: ["biologie"], def: "Mobilní genetické elementy schopné měnit svou polohu v genomu (kopíruj-vlož nebo vyjmi-vlož). Tvoří významnou část lidské DNA a jsou zdrojem evoluce i mutací.", source: "Škola/Maturita/Biologie/08 - Epigenetika#Transpozony" }
+      { id: "double-helix", title: "Dvoušroubovice (B-DNA)", en: "double helix", aliases: ["B-DNA"], theme: "t-info", predmet: ["biologie", "chemie"], def: "Pravotočivá šroubovice se dvěma antiparalelními vlákny; báze jsou uvnitř, cukr-fosfátová kostra vně.", facts: ["1 otáčka = 3,4 nm = 10 bp", "Vzdálenost sousedních bází = 0,34 nm"], media: "dvousroubovice-dna.excalidraw", source: "Ukázka · nahraj vlastní data.json" },
+      { id: "complementarity", title: "Komplementarita bází", en: "base complementarity", theme: "t-info", predmet: ["biologie", "chemie"], def: "Specifické párování purinové báze (A, G) s pyrimidinovou (T, C; v RNA A s U).", chart: { type: "bar", title: "Počet vodíkových vazeb", unit: "vazby", data: [{ label: "A–T", value: 2 }, { label: "G–C", value: 3 }] }, source: "Ukázka · nahraj vlastní data.json" },
+      { id: "polarity", title: "Polarita 5' a 3'", en: "strand polarity", theme: "t-info", predmet: ["biologie"], def: "Polynukleotidový řetězec má odlišný 5' a 3' konec. Všechny polymerázy prodlužují řetězec výhradně ve směru 5'→3'.", source: "Ukázka · nahraj vlastní data.json" },
+      { id: "replication", title: "Replikace DNA", en: "DNA replication", theme: "t-repl", predmet: ["biologie"], def: "Semikonzervativní kopírování DNA před buněčným dělením; každé původní vlákno slouží jako templát.", media: "replikacni-vidlice.excalidraw", source: "Ukázka · nahraj vlastní data.json" },
+      { id: "dna-pol", title: "DNA-polymeráza", en: "DNA polymerase", theme: "t-repl", predmet: ["biologie"], def: "Enzym prodlužující řetězec DNA ve směru 5'→3' od volného 3'-OH konce primeru.", source: "Ukázka · nahraj vlastní data.json" },
+      { id: "ligase", title: "DNA-ligáza", en: "DNA ligase", theme: "t-repl", predmet: ["biologie"], def: "Kovalentně spojuje Okazakiho fragmenty za spotřeby ATP.", source: "Ukázka · nahraj vlastní data.json" },
+      { id: "transcription", title: "Transkripce", en: "transcription", theme: "t-trx", predmet: ["biologie"], def: "Přepis úseku jednoho vlákna DNA do mobilní molekuly RNA ve směru 5'→3'.", source: "Ukázka · nahraj vlastní data.json" },
+      { id: "translation", title: "Translace", en: "translation", theme: "t-trx", predmet: ["biologie"], def: "Překlad sekvence kodonů z mRNA do řetězce aminokyselin na ribozomu.", media: "ribozom-ape.excalidraw", source: "Ukázka · nahraj vlastní data.json" },
+      { id: "splicing", title: "Sestřih RNA", en: "splicing", aliases: ["exony", "introny"], theme: "t-trx", predmet: ["biologie"], def: "Vystřižení intronů a spojení exonů primárního transkriptu před exportem z jádra.", source: "Ukázka · nahraj vlastní data.json" }
     ];
 
     const DEMO_FRONTIER = [
-      { id: "f-evo-devo",      title: "Evo-devo a Hox geny",            why: "Regulace vývoje tělního plánu a evoluční vývojová biologie." },
-      { id: "f-proteomics",    title: "Proteomika a skládání proteinů", why: "3D struktura proteinů, chaperony a posttranslační úpravy." },
-      { id: "f-synthetic-bio", title: "Syntetická biologie",            why: "Návrh umělých genových obvodů a minimálních genomů." },
-      { id: "f-stem-cells",    title: "Kmenové buňky a diferenciace",   why: "Řízení buněčného cyklu, telomeráza a specializace buněk." },
-      { id: "f-cancer-bio",    title: "Onkologie a cílená léčba",       why: "Mutace onkogenů, selhání p53 a terapie nádorů." },
-      { id: "f-phylogenetics", title: "Fylogeneze a speciace",          why: "Vznik nových druhů působením driftu a přírodního výběru." },
-      { id: "f-metabolic-net", title: "Buněčná signalizace",            why: "Přenos signálů z okolí do epigenetické regulace jádra." }
+      { id: "f-epigenetics", title: "Epigenetika", why: "Regulace exprese bez změny sekvence DNA (nahraj vlastní data.json pro plnou mapu)." },
+      { id: "f-crispr",      title: "CRISPR-Cas9", why: "Cílená editace genomu navazující na opravy DNA." }
     ];
 
     const DEMO_EDGES = [
-      // Original genetics web
-      ["genetic-information", "dna-functions", "definuje 3 role DNA"],
-      ["genetic-information", "sequence-function", "tok od kódu k funkci"],
-      ["chargaff", "complementarity", "A=T, G=C plyne z párování"],
       ["double-helix", "complementarity", "báze uvnitř drží párováním"],
-      ["double-helix", "hbonds", "stabilita vláken"],
-      ["double-helix", "grooves", "vinutí tvoří dva žlábky"],
-      ["nucleotide", "phosphodiester", "spojuje nukleotidy v řetězci"],
-      ["nucleotide", "dna-vs-rna", "typ cukru (ribóza/deoxyribóza)"],
-      ["phosphodiester", "polarity", "určuje 5' a 3' konec"],
+      ["double-helix", "polarity", "antiparalelní orientace vláken"],
+      ["complementarity", "replication", "každé vlákno je templát"],
+      ["complementarity", "transcription", "párování při přepisu RNA"],
       ["polarity", "dna-pol", "syntéza běží výhradně 5'→3'"],
-      ["polarity", "leading-lagging", "důvod vzniku 2 typů řetězců"],
-      ["hbonds", "ori", "A–T má jen 2 vazby, snazší rozvolnění"],
-      ["complementarity", "semiconservative", "každé vlákno je templát"],
-      ["complementarity", "transcription", "RNA vzniká podle templátu"],
-      ["complementarity", "genetic-code", "kodon páruje s antikodonem"],
-      ["complementarity", "sanger", "čte se jako komplementární obraz"],
-      ["replication", "semiconservative", "jedno staré + jedno nové vlákno"],
-      ["replication", "ori", "začíná v ori jako bublina"],
       ["replication", "dna-pol", "hlavní enzym syntézy"],
-      ["replication", "leading-lagging", "asymetrie na vidlici"],
-      ["primase", "dna-pol", "dodává volný 3'-OH primeru"],
-      ["primase", "rna-pol", "primáza je RNA-polymeráza"],
-      ["leading-lagging", "okazaki", "přerušovaná syntéza opožďujícího vlákna"],
-      ["okazaki", "primase", "primer pro každý fragment"],
-      ["okazaki", "ligase", "ligáza fragmenty kovalentně spojí"],
-      ["ddntp", "sanger", "náhodné ukončení syntézy"],
-      ["ddntp", "dna-pol", "bez 3'-OH nejde pokračovat"],
-      ["central-dogma", "replication", "DNA → DNA"],
-      ["central-dogma", "transcription", "DNA → RNA"],
-      ["central-dogma", "translation", "RNA → protein"],
-      ["transcription", "rna-pol", "přepis bez potřeby primeru"],
-      ["transcription", "replication", "srovnání: 1 vlákno, bez primeru"],
-      ["dna-vs-rna", "transcription", "v RNA je U místo T"],
-      ["rna-pol", "sigma", "prokaryota: holoenzym hledá promotor"],
-      ["sigma", "promoter", "navázání a uvolnění po ~10 nt"],
-      ["transcription", "hnrna", "eukaryota: primární transkript"],
-      ["hnrna", "splicing", "odstranění intronů před exportem"],
-      ["hnrna", "translation", "5' čepička pomáhá s iniciací"],
-      ["splicing", "sequence-function", "1 gen → více variant proteinu"],
-      ["translation", "genetic-code", "čte mRNA po tripletech"],
-      ["genetic-code", "trna", "adaptér mezi kodonem a AK"],
-      ["trna", "ribosome", "vstupuje do míst A, P, E"],
-      ["sequence-function", "translation", "stavba proteinu z AK"],
-      ["regulation", "housekeeping", "výjimka: trvale aktivní geny"],
-      ["regulation", "induction-repression", "zapnutí / vypnutí exprese"],
-      ["regulation", "dna-functions", "realizuje fenotypovou funkci"],
-
-      // t-cell intra-island + bridges
-      ["cell-cycle", "mitosis", "M-fáze somatických buněk"],
-      ["cell-cycle", "meiosis", "redukční dělení gamet"],
-      ["cell-cycle", "checkpoints", "hlídají přechod fází"],
-      ["checkpoints", "apoptosis", "neopravitelná buňka se zničí"],
-      ["mitosis", "chromosome", "rozděluje sesterské chromatidy"],
-      ["mitosis", "centromere", "úpon dělicího vřeténka"],
-      ["meiosis", "crossing-over", "výměna úseků v profázi I"],
-      ["chromatin", "chromosome", "kondenzace před dělením"],
-      ["chromosome", "telomere", "ochrana konců chromozomu"],
-      ["chromosome", "centromere", "zúžené místo chromozomu"],
-      ["cell-cycle", "replication", "S-fáze kopíruje DNA"],
-      ["telomere", "leading-lagging", "problém zkracování 5' konce"],
-
-      // t-mut intra-island + bridges
-      ["point-mutation", "frameshift", "dva hlavní typy genových mutací"],
-      ["mutagens", "point-mutation", "vyvolávají substituce bází"],
-      ["mutagens", "excision-repair", "UV tvoří dimery opravované NER"],
-      ["dna-repair", "mismatch-repair", "oprava chyb po replikaci"],
-      ["dna-repair", "excision-repair", "vystřižení poškozených bází/úseků"],
-      ["chromosomal-aberration", "polyploidy", "větší změny chromozomů a genomu"],
-      ["oncogenes", "p53", "p53 je klíčový tumor supresor"],
-      ["p53", "dna-repair", "aktivuje opravy při poškození"],
-      ["p53", "checkpoints", "zastavuje buněčný cyklus v G1"],
-      ["p53", "apoptosis", "spouští smrt poškozené buňky"],
-      ["frameshift", "genetic-code", "indel 1–2 bp rozbije triplety"],
-      ["mismatch-repair", "dna-pol", "navazuje na korekturu polymerázy"],
-      ["excision-repair", "ligase", "ligáza zacelí opravené vlákno"],
-
-      // t-bio intra-island + bridges
-      ["pcr", "gel-electrophoresis", "kontrola délky namnožených produktů"],
-      ["restriction-enzymes", "recombinant-dna", "střih DNA s lepivými konci"],
-      ["plasmid", "recombinant-dna", "vektor pro vložení genu"],
-      ["recombinant-dna", "cloning", "namnožení vloženého genu"],
-      ["recombinant-dna", "gmo", "přenos genu do organismu"],
-      ["crispr", "gmo", "cílená editace genomu"],
-      ["crispr", "dna-repair", "oprava zlomu vloží či vypne gen"],
-      ["ngs", "sanger", "nástupce Sangerova sekvenování"],
-      ["cdna", "pcr", "RT-PCR kvantifikuje mRNA"],
-      ["pcr", "primase", "využívá syntetické primery"],
-      ["gel-electrophoresis", "sanger", "dělí fragmenty podle délky"],
-      ["recombinant-dna", "ligase", "spojení vektoru a inzerovaného genu"],
-      ["cdna", "splicing", "cDNA neobsahuje introny"],
-
-      // t-hered intra-island + bridges
-      ["allele", "mendel-laws", "základní jednotka štěpení"],
-      ["allele", "dominance", "vztah dvou alel na lokusu"],
-      ["allele", "polygenic", "souhra mnoha genů a prostředí"],
-      ["mendel-laws", "gene-linkage", "výjimka: geny na témže chromozomu"],
-      ["mendel-laws", "sex-linkage", "specifika genů na chromozomu X"],
-      ["sex-linkage", "pedigree", "charakteristický přenos z matky na syny"],
-      ["allele", "hardy-weinberg", "četnosti p a q v populaci"],
-      ["hardy-weinberg", "genetic-drift", "porušení rovnováhy náhodou"],
-      ["hardy-weinberg", "natural-selection", "porušení rovnováhy selekcí"],
-      ["genetic-drift", "natural-selection", "dva hlavní motory změny genofondu"],
-      ["gene-linkage", "crossing-over", "crossing-over rozrušuje vazbu"],
-      ["meiosis", "mendel-laws", "segregace homologů v anafázi I"],
-      ["natural-selection", "dna-functions", "evoluční funkce DNA"],
-      ["point-mutation", "allele", "mutace vytvářejí nové alely"],
-
-      // t-epi intra-island + bridges
-      ["epigenetics", "dna-methylation", "umlčení promotorů metylací"],
-      ["epigenetics", "histone-mod", "otevírání/zavírání chromatinu"],
-      ["epigenetics", "noncoding-rna", "posttranskripční regulace RNAi"],
-      ["lac-operon", "trp-operon", "inducibilní vs. represibilní operon"],
-      ["dna-methylation", "promoter", "metylace CpG blokuje vazbu Pol II"],
-      ["dna-methylation", "chromatin", "metylace podporuje kondenzaci chromatinu"],
-      ["histone-mod", "chromatin", "přepíná euchromatin a heterochromatin"],
-      ["lac-operon", "induction-repression", "klasický příklad indukce"],
-      ["trp-operon", "induction-repression", "klasický příklad represe"],
-      ["regulation", "sequence-function", "řídí kdy vznikne funkční protein"],
-      ["noncoding-rna", "translation", "miRNA brzdí překlad mRNA"],
-      ["atp-gtp", "ligase", "ligáza spotřebuje ATP"],
-      ["atp-gtp", "ribosome", "elongace spotřebuje GTP"],
-      ["atp-gtp", "nucleotide", "nukleosidtrifosfáty jsou nosiči energie"],
-      ["mitochondrial-dna", "pedigree", "čistě mateřská dědičnost"],
-      ["retrovirus", "central-dogma", "výjimka: reverzní transkripce RNA → DNA"],
-      ["retrovirus", "cdna", "zdroj enzymu reverzní transkriptázy"],
-      ["transposons", "mutagens", "skoky elementů mohou narušit geny"],
-
-      // Frontier bridges (outer ring linked to their nearest islands)
-      ["regulation", "f-evo-devo", "prostorová exprese během vývoje"],
-      ["sequence-function", "f-proteomics", "skládání a modifikace proteinů"],
-      ["translation", "f-proteomics", "vznikající polypeptid se skládá do 3D struktury"],
-      ["crispr", "f-synthetic-bio", "návrh nových genetických obvodů"],
-      ["cell-cycle", "f-stem-cells", "schopnost neomezeného dělení a diferenciace"],
-      ["telomere", "f-stem-cells", "aktivní telomeráza v kmenových buňkách"],
-      ["oncogenes", "f-cancer-bio", "mutace řídicích genů vedou k nádorům"],
-      ["p53", "f-cancer-bio", "nejčastěji mutovaný gen v lidských nádorech"],
-      ["natural-selection", "f-phylogenetics", "divergentní evoluce a větvení druhů"],
-      ["genetic-drift", "f-phylogenetics", "izolace populací urychluje vznik druhů"],
-      ["epigenetics", "f-metabolic-net", "signály z prostředí mění epigenetické značky"]
+      ["replication", "ligase", "zacelení fragmentů opožďujícího vlákna"],
+      ["transcription", "splicing", "úprava eukaryotní pre-mRNA"],
+      ["splicing", "translation", "zralá mRNA putuje na ribozom"],
+      ["transcription", "f-epigenetics", "metylace ovlivňuje přístup RNA-polymerázy"],
+      ["dna-pol", "f-crispr", "navazující biotechnologie oprav DNA"]
     ];
+
+    /* =====================================================================
+       Synthetic 1,000-Node Stress-Test Generator (Available via Ctrl+O or ?benchmark=1000)
+       ===================================================================== */
+    function generateBenchmarkDataset(totalConcepts = 1000) {
+      const themeNames = [
+        "Buněčná biologie", "Molekulární genetika", "Biochemie", "Fyziologie",
+        "Evoluce a ekologie", "Neurovědy", "Imunologie", "Mikrobiologie",
+        "Organická chemie", "Termodynamika", "Kvantová fyzika", "Elektromagnetismus",
+        "Algoritmy a struktury", "Strojové učení", "Kryptografie", "Databáze",
+        "Lineární algebra", "Pravděpodobnost"
+      ];
+      const themes = themeNames.map((label, i) => ({
+        id: `t-bench-${i}`,
+        label,
+        color: THEME_PALETTE[i % THEME_PALETTE.length]
+      }));
+
+      const concepts = [];
+      const edges = [];
+      const byTheme = themes.map(() => []);
+
+      for (let i = 0; i < totalConcepts; i++) {
+        const ti = i % themes.length;
+        const th = themes[ti];
+        const localIdx = byTheme[ti].length + 1;
+        const id = `bench-${ti}-${localIdx}`;
+        const hasChart = i % 15 === 0;
+        concepts.push({
+          id,
+          title: `${th.label.split(" ")[0]} · Pojem ${localIdx}`,
+          en: `Concept ${i + 1}`,
+          theme: th.id,
+          predmet: [ti < 8 ? "biologie" : (ti < 12 ? "fyzika" : "informatika")],
+          def: `Testovací záznam č. ${i + 1} v rámci ostrůvku „${th.label}“ pro ověření plynulosti fyziky, vykreslování a vyhledávání při ${totalConcepts} definicích.`,
+          facts: [
+            `Zařazení: ${th.label}`,
+            `Index v zátěžovém testu: #${i + 1} / ${totalConcepts}`
+          ],
+          chart: hasChart ? {
+            type: i % 30 === 0 ? "line" : "bar",
+            title: `Ukázkový graf #${localIdx}`,
+            unit: "j.",
+            data: [
+              { label: "A", value: 18 + (i * 7) % 60 },
+              { label: "B", value: 32 + (i * 11) % 65 },
+              { label: "C", value: 24 + (i * 13) % 70 },
+              { label: "D", value: 45 + (i * 5) % 50 }
+            ]
+          } : undefined,
+          source: `benchmark://${th.id}/${id}.json`
+        });
+        byTheme[ti].push(id);
+      }
+
+      // Intra-island web (realistic degree distribution with hubs)
+      byTheme.forEach(list => {
+        for (let i = 1; i < list.length; i++) {
+          const hubIdx = i % 5 === 0 ? 0 : Math.max(0, i - 1 - (i % 3));
+          edges.push([list[i], list[hubIdx], "vnitřní souvislost ostrůvku"]);
+          if (i > 4 && i % 4 === 0) {
+            edges.push([list[i], list[i - 4], "doplňková vazba"]);
+          }
+        }
+      });
+
+      // Cross-island bridges between neighboring themes
+      for (let t = 0; t < themes.length; t++) {
+        const next = (t + 1) % themes.length;
+        const skip = (t + 3) % themes.length;
+        for (let k = 0; k < 4; k++) {
+          const a = byTheme[t][k % byTheme[t].length];
+          const b = byTheme[next][(k * 3) % byTheme[next].length];
+          if (a && b) edges.push([a, b, "mezioborový most"]);
+        }
+        const a2 = byTheme[t][2 % byTheme[t].length];
+        const b2 = byTheme[skip][2 % byTheme[skip].length];
+        if (a2 && b2) edges.push([a2, b2, "vzdálenější souvislost"]);
+      }
+
+      const frontier = Array.from({ length: 14 }, (_, i) => ({
+        id: `f-bench-${i}`,
+        title: `Budoucí okruh ${i + 1}`,
+        why: `Syntetický okrajový uzel připojený k ostrůvku ${themes[i % themes.length].label}.`
+      }));
+
+      frontier.forEach((f, i) => {
+        const list = byTheme[i % themes.length];
+        if (list[0]) edges.push([list[0], f.id, "budoucí rozšíření"]);
+        if (list[1]) edges.push([list[1], f.id, "navazující literatura"]);
+      });
+
+      return {
+        themes,
+        concepts,
+        frontier,
+        edges,
+        sourceName: `Benchmark · ${totalConcepts} pojmů`
+      };
+    }
 
     /* 4 Excalidraw-Style Inline SVGs (Muted Artcraft Dark Palette) */
     const MEDIA_SVGS = {
@@ -1508,13 +1393,14 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
       cardHistory: [],
       searchQuery: "",
       searchResults: [],
+      searchTotalMatches: 0,
       searchHits: new Set(),
       searchSelectedIdx: 0,
       searchNavActive: false,
       ovalLabelEls: new Map(),
       folderHandle: null,
       folderModalOpen: false,
-      sourceLabel: "Ukázková sada · Genetika",
+      sourceLabel: "Ukázka (čekám na data.json)",
       isMobile: false,
       physicsEnergy: 1.0
     };
@@ -1544,15 +1430,17 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
     const conceptCard = document.getElementById("conceptCard");
 
     const folderFallbackInput = document.getElementById("folderFallbackInput");
+    const jsonFileInput = document.getElementById("jsonFileInput");
     const dropOverlay = document.getElementById("dropOverlay");
     const folderModalLayer = document.getElementById("folderModalLayer");
     const folderModalBackdrop = document.getElementById("folderModalBackdrop");
     const folderSourceName = document.getElementById("folderSourceName");
     const folderModalStatus = document.getElementById("folderModalStatus");
     const btnCloseFolderModal = document.getElementById("btnCloseFolderModal");
+    const btnPickJson = document.getElementById("btnPickJson");
     const btnPickFolder = document.getElementById("btnPickFolder");
     const btnReloadFolder = document.getElementById("btnReloadFolder");
-    const btnDownloadSample = document.getElementById("btnDownloadSample");
+    const btnBenchmark1000 = document.getElementById("btnBenchmark1000");
     const btnResetDemo = document.getElementById("btnResetDemo");
 
     /* =====================================================================
@@ -1681,13 +1569,19 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
 
       // 1. Create theme hub nodes first
       const tCount = Math.max(1, activeThemes.length);
-      const initR = Math.min(760, 360 + tCount * 46);
+      const totalConcepts = activeConcepts.length;
+      const initR = Math.min(2600, 360 + tCount * 58 + Math.sqrt(totalConcepts) * 28);
 
       activeThemes.forEach((t, idx) => {
         const ang = -Math.PI / 2 + (idx / tCount) * Math.PI * 2;
         const x = typeof t.x === "number" ? t.x : (tCount === 1 ? WORLD_CX : WORLD_CX + Math.cos(ang) * initR);
         const y = typeof t.y === "number" ? t.y : (tCount === 1 ? WORLD_CY : WORLD_CY + Math.sin(ang) * initR * 0.88);
         const childCount = perThemeTotals.get(t.id) || 0;
+        // Single-ring radius for small islands; compact area-scaled radius for large islands (up to 100+ concepts)
+        const islandRadius = childCount <= 12
+          ? Math.max(115, (childCount * 92) / (2 * Math.PI) + 34)
+          : Math.max(185, Math.sqrt(childCount) * 58 + 38);
+
         const n = {
           ...t,
           x, y,
@@ -1702,8 +1596,9 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
           degree: 0,
           bridgeIslands: 0,
           frontierLinked: false,
-          hubMass: 4.5,
-          innerRange: Math.max(115, (childCount * 96) / (2 * Math.PI) + 34)
+          hubMass: 4.5 + Math.sqrt(childCount) * 0.8,
+          innerRange: islandRadius,
+          orbitR: 0
         };
         nodes.push(n);
         nodeMap.set(n.id, n);
@@ -1741,8 +1636,10 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
 
       // Macro-settle theme hubs first so logically related islands sit adjacent with generous sea channels
       const themeNodes = nodes.filter(n => n.kind === "theme");
-      if (themeNodes.length > 2) {
-        for (let iter = 0; iter < 200; iter++) {
+      const allThemesPositioned = themeNodes.length > 0 && themeNodes.every(t => typeof t.x === "number" && typeof t._presetCoords === "boolean" && t._presetCoords);
+      if (themeNodes.length > 2 && !allThemesPositioned) {
+        const themeIters = themeNodes.length > 25 ? 140 : 180;
+        for (let iter = 0; iter < themeIters; iter++) {
           for (let i = 0; i < themeNodes.length; i++) {
             const a = themeNodes[i];
             for (let j = i + 1; j < themeNodes.length; j++) {
@@ -1752,9 +1649,9 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
               const dist = Math.hypot(dx, dy) || 1;
               const nx = dx / dist;
               const ny = dy / dist;
-              const minHubDist = a.innerRange + b.innerRange + 210;
-              let f = 42000 / (dist * dist);
-              if (dist < minHubDist) f += (minHubDist - dist) * 0.11;
+              const minHubDist = a.innerRange + b.innerRange + 195;
+              let f = 44000 / (dist * dist);
+              if (dist < minHubDist) f += (minHubDist - dist) * 0.12;
               a.vx -= nx * f; a.vy -= ny * f;
               b.vx += nx * f; b.vy += ny * f;
             }
@@ -1764,7 +1661,7 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
             const dx = b.x - a.x;
             const dy = b.y - a.y;
             const dist = Math.hypot(dx, dy) || 1;
-            const minHubDist = a.innerRange + b.innerRange + 195;
+            const minHubDist = a.innerRange + b.innerRange + 190;
             const ideal = Math.max(minHubDist, minHubDist + 95 - Math.min(80, Math.sqrt(weight) * 32));
             const k = 0.015 * (1 + Math.sqrt(weight) * 0.55);
             const f = (dist - ideal) * k;
@@ -1793,8 +1690,10 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
         themeNodes.forEach(t => { t.vx = 0; t.vy = 0; });
       }
 
-      // 3. Seed concepts evenly around the full 360-degree ring of their settled theme hub
+      // 3. Seed concepts around their theme hub (ring for small themes, phyllotaxis spiral for large themes)
       const perThemeCounter = new Map();
+      const GOLDEN_ANGLE = 2.399963229728653;
+      let presetCoordCount = 0;
 
       activeConcepts.forEach(c => {
         const thNode = nodeMap.get(c.theme);
@@ -1803,16 +1702,27 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
         perThemeCounter.set(c.theme, idxInTh + 1);
         const totalInTh = Math.max(1, perThemeTotals.get(c.theme) || 1);
 
-        const ang = (idxInTh / totalInTh) * Math.PI * 2 + 0.2;
-        const baseRad = thNode ? thNode.innerRange : 135;
-        const rad = baseRad + (idxInTh % 2) * 26;
+        let ang, rad;
+        if (totalInTh <= 12) {
+          ang = (idxInTh / totalInTh) * Math.PI * 2 + 0.2;
+          const baseRad = thNode ? thNode.innerRange : 135;
+          rad = baseRad + (idxInTh % 2) * 24;
+        } else {
+          // Phyllotaxis constellation packs 20-200+ concepts evenly without creating hollow rings
+          ang = idxInTh * GOLDEN_ANGLE;
+          const maxR = thNode ? thNode.innerRange : 280;
+          rad = 64 + Math.sqrt((idxInTh + 0.5) / totalInTh) * Math.max(80, maxR - 46);
+        }
+
         const cx = thNode ? thNode.x : WORLD_CX;
         const cy = thNode ? thNode.y : WORLD_CY;
+        const hasCoords = typeof c.x === "number" && typeof c.y === "number";
+        if (hasCoords) presetCoordCount++;
 
         const n = {
           ...c,
-          x: typeof c.x === "number" ? c.x : cx + Math.cos(ang) * rad,
-          y: typeof c.y === "number" ? c.y : cy + Math.sin(ang) * rad,
+          x: hasCoords ? c.x : cx + Math.cos(ang) * rad,
+          y: hasCoords ? c.y : cy + Math.sin(ang) * rad,
           kind: "concept",
           islandId: c.theme,
           color: thColor,
@@ -1823,7 +1733,8 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
           degree: 0,
           bridgeIslands: 0,
           hubMass: 1.0,
-          innerRange: 74
+          innerRange: totalConcepts > 300 ? 58 : 74,
+          orbitR: rad
         };
         nodes.push(n);
         nodeMap.set(n.id, n);
@@ -1911,23 +1822,30 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
         cn.degree++;
       });
 
-      // Scale radius, gravitational hubMass, bridge weight, and fixed minimum buffer range
+      // Scale radius, gravitational hubMass, bridge weight, fixed buffer & pre-computed search index
+      const densityScale = totalConcepts > 250 ? Math.max(0.72, 1 - (totalConcepts - 250) / 2400) : 1.0;
+
       nodes.forEach(n => {
         n.bridgeIslands = externalIslandsByNode.get(n.id)?.size || 0;
         if (n.kind === "theme") {
-          n.radius = Math.min(13.5, 9.6 + Math.sqrt(n.degree) * 0.62);
+          n.radius = Math.min(14.5, 9.6 + Math.sqrt(n.degree) * 0.58);
           n.hubMass = 5.4 + n.degree * 0.42;
-          const childCount = n.childCount || 0;
-          n.innerRange = Math.max(115, (childCount * 96) / (2 * Math.PI) + 34);
         } else if (n.kind === "frontier") {
           n.radius = 7.0;
           n.hubMass = 1.0;
           n.innerRange = 72;
         } else {
-          n.radius = Math.min(9.8, 5.8 + Math.sqrt(n.degree) * 1.05);
+          n.radius = Math.min(9.6, 5.6 + Math.sqrt(n.degree) * 0.98);
           n.hubMass = 1.0 + Math.pow(n.degree, 0.72) * 0.35;
-          n.innerRange = 74 + Math.min(26, n.degree * 2.2);
+          n.innerRange = (72 + Math.min(22, n.degree * 1.8)) * densityScale;
         }
+
+        // Pre-normalize searchable text ONCE on load for sub-millisecond search across 1,000+ entries
+        const thLabel = n.theme ? (themeMap.get(n.theme)?.label || "") : "";
+        n._sTitle = normalize(n.title);
+        n._sEnAlias = normalize([n.en || "", ...(n.aliases || [])].join(" "));
+        n._sDef = normalize(n.def || n.why || "");
+        n._sExtra = normalize([...(n.facts || []), ...(n.predmet || []), thLabel].join(" "));
       });
 
       // Align each frontier node on the outer ring directly facing its connected island(s)
@@ -1960,17 +1878,20 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
         }
       });
 
-      // Pre-settle islands & outer frontier ring calmly before first paint
+      // Pre-settle islands & outer frontier ring fast via O(N) spatial grid before first paint
       coreCx = WORLD_CX;
       coreCy = WORLD_CY;
       baseCoreRadius = coreRadius;
       state.physicsEnergy = 1.0;
-      for (let i = 0; i < 240; i++) {
+
+      const allPreset = totalConcepts > 0 && presetCoordCount === totalConcepts;
+      const settleIters = allPreset ? 12 : (nodes.length > 650 ? 95 : (nodes.length > 260 ? 140 : 210));
+      for (let i = 0; i < settleIters; i++) {
         stepPhysics(true);
       }
       baseCoreRadius = coreRadius;
       nodes.forEach(n => { n.vx = 0; n.vy = 0; });
-      state.physicsEnergy = 0.25;
+      state.physicsEnergy = 0.22;
 
       fitCameraToGraph();
     }
@@ -2013,7 +1934,7 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
       const usableH = state.isMobile ? Math.max(240, vh - 76) : vh;
       const scaleX = (vw * 0.88) / (b.w + pad);
       const scaleY = (usableH * 0.88) / (b.h + pad);
-      state.cam.scale = Math.max(0.16, Math.min(0.95, Math.min(scaleX, scaleY)));
+      state.cam.scale = Math.max(0.06, Math.min(0.95, Math.min(scaleX, scaleY)));
       state.cam.x = vw / 2 - b.cx * state.cam.scale;
       state.cam.y = usableH / 2 - b.cy * state.cam.scale;
 
@@ -2129,53 +2050,111 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
     }
 
     /* =====================================================================
-       Island-Forming Force Physics (Balanced Full-Circle Islands + Sleep Mode)
+       Scalable O(N) Spatial-Hash Force Physics (Handles 100 – 1,500+ Nodes)
        ===================================================================== */
+    const SPATIAL_CELL = 190;
+    const SPATIAL_OFFSETS = [[1, 0], [-1, 1], [0, 1], [1, 1]];
+    const spatialGrid = new Map();
+    const spatialBucketPool = [];
+    const spatialActiveKeys = [];
+
+    function spatialKey(gx, gy) {
+      return (gx + 32768) * 65536 + (gy + 32768);
+    }
+
+    function applyLocalConceptRepulsion(a, b, spacingScale, draggedNode) {
+      let dx = b.x - a.x;
+      let dy = b.y - a.y;
+      let distSq = dx * dx + dy * dy;
+      if (distSq > 36100) return; // > 190px cutoff handled by grid cell size
+
+      if (distSq < 16) {
+        dx = ((a.x + b.y) % 2 ? 1 : -1) * 4.5 + (Math.random() - 0.5) * 3;
+        dy = ((a.y + b.x) % 2 ? -1 : 1) * 4.5 + (Math.random() - 0.5) * 3;
+        distSq = dx * dx + dy * dy + 16;
+      }
+
+      const dist = Math.sqrt(distSq);
+      const nx = dx / dist;
+      const ny = dy / dist;
+      const sameIsland = a.islandId === b.islandId;
+
+      const minRange = sameIsland
+        ? Math.max(54, (a.innerRange + b.innerRange) * 0.58)
+        : 155 * spacingScale;
+
+      let force = 0;
+      if (dist < minRange) {
+        force += (minRange - dist) * (sameIsland ? 0.17 : 0.12);
+      }
+      force += (sameIsland ? 3200 : 4800) / distSq;
+
+      const invSum = 1 / (a.hubMass + b.hubMass);
+      const wA = b.hubMass * invSum;
+      const wB = a.hubMass * invSum;
+
+      if (a !== draggedNode) { a.vx -= nx * force * wA; a.vy -= ny * force * wA; }
+      if (b !== draggedNode) { b.vx += nx * force * wB; b.vy += ny * force * wB; }
+    }
+
     function stepPhysics(forceRun = false) {
       const N = nodes.length;
       if (!N) return;
       if (!forceRun && !state.draggedNode && state.physicsEnergy < 0.008) return;
 
-      const DAMPING = 0.82;
-      const MAX_SPEED = 22;
+      const DAMPING = 0.81;
+      const MAX_SPEED = 24;
+      const dragged = state.draggedNode;
+      const spacingScale = N > 250 ? Math.max(0.74, 1 - (N - 250) / 2400) : 1.0;
 
-      // 0. Measure stable centroid & radius of the core archipelago (immune to dragged outliers)
+      // Partition nodes cleanly by kind for multi-scale O(N) forces
+      const themeList = [];
+      const conceptList = [];
+      const frontierList = [];
+
       let sumX = 0, sumY = 0, coreCount = 0;
       for (let i = 0; i < N; i++) {
         const n = nodes[i];
-        if (n.kind === "frontier" || n === state.draggedNode) continue;
-        sumX += n.x;
-        sumY += n.y;
-        coreCount++;
+        if (n.kind === "theme") {
+          themeList.push(n);
+        } else if (n.kind === "frontier") {
+          frontierList.push(n);
+          continue;
+        } else {
+          conceptList.push(n);
+        }
+        if (n !== dragged) {
+          sumX += n.x;
+          sumY += n.y;
+          coreCount++;
+        }
       }
+
       if (coreCount > 0) {
-        const targetCx = sumX / coreCount;
-        const targetCy = sumY / coreCount;
         const cLerp = forceRun ? 0.25 : 0.06;
-        coreCx += (targetCx - coreCx) * cLerp;
-        coreCy += (targetCy - coreCy) * cLerp;
+        coreCx += (sumX / coreCount - coreCx) * cLerp;
+        coreCy += (sumY / coreCount - coreCy) * cLerp;
       }
 
       if (forceRun) {
         let maxMainDist = 480;
-        for (let i = 0; i < N; i++) {
-          const n = nodes[i];
-          if (n.kind === "frontier") continue;
-          const d = Math.hypot(n.x - coreCx, n.y - coreCy);
+        for (let i = 0; i < conceptList.length; i++) {
+          const d = Math.hypot(conceptList[i].x - coreCx, conceptList[i].y - coreCy);
           if (d > maxMainDist) maxMainDist = d;
         }
-        coreRadius += (Math.min(2200, maxMainDist) - coreRadius) * 0.14;
-      } else if (!state.draggedNode) {
-        // Use 92nd-percentile distance clamped tightly around baseCoreRadius so pulling a node never inflates the ring
+        for (let i = 0; i < themeList.length; i++) {
+          const d = Math.hypot(themeList[i].x - coreCx, themeList[i].y - coreCy) + themeList[i].innerRange * 0.5;
+          if (d > maxMainDist) maxMainDist = d;
+        }
+        coreRadius += (Math.min(5400, maxMainDist) - coreRadius) * 0.16;
+      } else if (!dragged) {
         const dists = [];
-        for (let i = 0; i < N; i++) {
-          const n = nodes[i];
-          if (n.kind === "frontier") continue;
-          dists.push(Math.hypot(n.x - coreCx, n.y - coreCy));
+        for (let i = 0; i < conceptList.length; i++) {
+          dists.push(Math.hypot(conceptList[i].x - coreCx, conceptList[i].y - coreCy));
         }
         if (dists.length) {
           dists.sort((a, b) => a - b);
-          const pIdx = Math.min(dists.length - 1, Math.floor(dists.length * 0.92));
+          const pIdx = Math.min(dists.length - 1, Math.floor(dists.length * 0.94));
           const clampedTarget = Math.max(
             baseCoreRadius * 0.94,
             Math.min(baseCoreRadius * 1.06, Math.max(480, dists[pIdx]))
@@ -2185,70 +2164,125 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
       }
 
       const stableRefRadius = forceRun ? coreRadius : baseCoreRadius;
-      const frontierMinRadius = coreRadius * 1.17;
-      const frontierTargetRadius = coreRadius * 1.23;
+      const frontierMinRadius = coreRadius * 1.15;
+      const frontierTargetRadius = coreRadius * 1.21;
 
-      // 1. Pairwise fixed clearance shell + inter-island separation
-      for (let i = 0; i < N; i++) {
-        const a = nodes[i];
-        for (let j = i + 1; j < N; j++) {
-          const b = nodes[j];
+      // 1A. Theme-to-Theme separation (O(T^2), T is tiny even for 1,000+ concepts)
+      const T = themeList.length;
+      for (let i = 0; i < T; i++) {
+        const a = themeList[i];
+        for (let j = i + 1; j < T; j++) {
+          const b = themeList[j];
           let dx = b.x - a.x;
           let dy = b.y - a.y;
           let distSq = dx * dx + dy * dy;
-          if (distSq < 16) {
-            dx = (Math.random() - 0.5) * 8;
-            dy = (Math.random() - 0.5) * 8;
-            distSq = dx * dx + dy * dy + 16;
-          }
-
-          const bothThemes = a.kind === "theme" && b.kind === "theme";
-          const bothFrontier = a.kind === "frontier" && b.kind === "frontier";
-          const oneFrontier = (a.kind === "frontier") !== (b.kind === "frontier");
-          const sameIsland = a.islandId === b.islandId;
-          const isParentPair = (a.kind === "theme" && b.theme === a.id) || (b.kind === "theme" && a.theme === b.id);
-
-          const cutoffSq = bothThemes ? 2200000 : (sameIsland ? 420000 : 880000);
-          if (distSq > cutoffSq) continue;
-
+          if (distSq < 16) { dx = 6; dy = 6; distSq = 72; }
           const dist = Math.sqrt(distSq);
           const nx = dx / dist;
           const ny = dy / dist;
+          const minHubDist = a.innerRange + b.innerRange + 190 * spacingScale;
 
-          // Generous clearance shells prevent clumping and crescent compression
-          let minRange;
-          if (bothThemes) {
-            minRange = a.innerRange + b.innerRange + 205;
-          } else if (bothFrontier) {
-            minRange = Math.max(220, frontierTargetRadius * 0.26);
-          } else if (oneFrontier) {
-            minRange = Math.max(150, stableRefRadius * 0.16);
-          } else if (isParentPair) {
-            const hub = a.kind === "theme" ? a : b;
-            minRange = hub.innerRange * 0.94;
-          } else if (sameIsland) {
-            // Keeps sibling concepts evenly spaced around the whole hub circumference
-            minRange = Math.max(88, (a.innerRange + b.innerRange) * 0.62);
-          } else {
-            // Distinct islands keep a clean sea channel between their outer concepts
-            minRange = 175;
-          }
-
-          let force = 0;
-          if (dist < minRange) {
-            const wallStiff = bothThemes ? 0.095 : (sameIsland ? 0.18 : (oneFrontier ? 0.12 : 0.11));
-            force += (minRange - dist) * wallStiff;
-          }
-
-          const repConst = bothThemes ? 36000 : (sameIsland ? 4200 : (bothFrontier ? 9500 : 5800));
-          force += repConst / distSq;
+          let force = 38000 / distSq;
+          if (dist < minHubDist) force += (minHubDist - dist) * 0.105;
 
           const invSum = 1 / (a.hubMass + b.hubMass);
           const wA = b.hubMass * invSum;
           const wB = a.hubMass * invSum;
+          if (a !== dragged) { a.vx -= nx * force * wA; a.vy -= ny * force * wA; }
+          if (b !== dragged) { b.vx += nx * force * wB; b.vy += ny * force * wB; }
+        }
+      }
 
-          if (a !== state.draggedNode) { a.vx -= nx * force * wA; a.vy -= ny * force * wA; }
-          if (b !== state.draggedNode) { b.vx += nx * force * wB; b.vy += ny * force * wB; }
+      // 1B. Concept-to-Theme island wall (keeps concepts outside foreign islands and off own hub center)
+      const C = conceptList.length;
+      for (let i = 0; i < C; i++) {
+        const c = conceptList[i];
+        for (let j = 0; j < T; j++) {
+          const th = themeList[j];
+          const isOwnHub = c.theme === th.id;
+          const minDist = isOwnHub
+            ? (th.childCount <= 12 ? th.innerRange * 0.92 : 58)
+            : (th.innerRange + 92 * spacingScale);
+
+          const dx = c.x - th.x;
+          const dy = c.y - th.y;
+          if (Math.abs(dx) > minDist || Math.abs(dy) > minDist) continue;
+
+          const distSq = dx * dx + dy * dy;
+          if (distSq >= minDist * minDist) continue;
+          const dist = Math.sqrt(distSq) || 1;
+          const force = (minDist - dist) * (isOwnHub ? 0.14 : 0.11);
+          const nx = dx / dist;
+          const ny = dy / dist;
+
+          if (c !== dragged) { c.vx += nx * force; c.vy += ny * force; }
+          if (th !== dragged && !isOwnHub) { th.vx -= nx * force * 0.08; th.vy -= ny * force * 0.08; }
+        }
+      }
+
+      // 1C. Local Concept-to-Concept separation via O(N) Spatial Hash Grid
+      let poolIdx = 0;
+      spatialActiveKeys.length = 0;
+      for (let i = 0; i < C; i++) {
+        const n = conceptList[i];
+        const gx = Math.floor(n.x / SPATIAL_CELL);
+        const gy = Math.floor(n.y / SPATIAL_CELL);
+        const key = spatialKey(gx, gy);
+        let bucket = spatialGrid.get(key);
+        if (!bucket) {
+          bucket = spatialBucketPool[poolIdx++] || (spatialBucketPool[poolIdx - 1] = []);
+          bucket.length = 0;
+          bucket._gx = gx;
+          bucket._gy = gy;
+          spatialGrid.set(key, bucket);
+          spatialActiveKeys.push(key);
+        }
+        bucket.push(n);
+      }
+
+      for (let k = 0; k < spatialActiveKeys.length; k++) {
+        const cellA = spatialGrid.get(spatialActiveKeys[k]);
+        const lenA = cellA.length;
+        // Same-cell pairs
+        for (let i = 0; i < lenA; i++) {
+          for (let j = i + 1; j < lenA; j++) {
+            applyLocalConceptRepulsion(cellA[i], cellA[j], spacingScale, dragged);
+          }
+        }
+        // Forward half-neighborhood cells (visits every adjacent pair exactly once)
+        const gx = cellA._gx;
+        const gy = cellA._gy;
+        for (let o = 0; o < 4; o++) {
+          const cellB = spatialGrid.get(spatialKey(gx + SPATIAL_OFFSETS[o][0], gy + SPATIAL_OFFSETS[o][1]));
+          if (!cellB) continue;
+          const lenB = cellB.length;
+          for (let i = 0; i < lenA; i++) {
+            for (let j = 0; j < lenB; j++) {
+              applyLocalConceptRepulsion(cellA[i], cellB[j], spacingScale, dragged);
+            }
+          }
+        }
+      }
+      spatialGrid.clear();
+
+      // 1D. Frontier-to-Frontier angular ring clearance
+      const F = frontierList.length;
+      const minFrontierGap = Math.max(190, (frontierTargetRadius * 2 * Math.PI) / Math.max(10, F * 1.55));
+      for (let i = 0; i < F; i++) {
+        const a = frontierList[i];
+        for (let j = i + 1; j < F; j++) {
+          const b = frontierList[j];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const distSq = dx * dx + dy * dy;
+          if (distSq > minFrontierGap * minFrontierGap * 2.2) continue;
+          const dist = Math.sqrt(distSq) || 1;
+          let force = 8500 / (distSq + 16);
+          if (dist < minFrontierGap) force += (minFrontierGap - dist) * 0.12;
+          const nx = dx / dist;
+          const ny = dy / dist;
+          if (a !== dragged) { a.vx -= nx * force * 0.5; a.vy -= ny * force * 0.5; }
+          if (b !== dragged) { b.vx += nx * force * 0.5; b.vy += ny * force * 0.5; }
         }
       }
 
@@ -2258,7 +2292,7 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const dist = Math.hypot(dx, dy) || 0.001;
-        const minHubDist = a.innerRange + b.innerRange + 200;
+        const minHubDist = a.innerRange + b.innerRange + 190 * spacingScale;
         const idealDist = Math.max(minHubDist, minHubDist + 90 - Math.min(75, Math.sqrt(weight) * 30));
         if (dist <= idealDist) continue;
 
@@ -2271,8 +2305,8 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
         const wA = b.hubMass * invSum;
         const wB = a.hubMass * invSum;
 
-        if (a !== state.draggedNode) { a.vx += fx * wA; a.vy += fy * wA; }
-        if (b !== state.draggedNode) { b.vx -= fx * wB; b.vy -= fy * wB; }
+        if (a !== dragged) { a.vx += fx * wA; a.vy += fy * wA; }
+        if (b !== dragged) { b.vx -= fx * wB; b.vy -= fy * wB; }
       }
 
       // 3. Spring attraction along threads (gentle cross-island pull avoids squashing islands)
@@ -2284,17 +2318,17 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
         const dy = b.y - a.y;
         const dist = Math.hypot(dx, dy) || 0.001;
 
-        const isDraggedLink = a === state.draggedNode || b === state.draggedNode;
+        const isDraggedLink = a === dragged || b === dragged;
         const maxDeg = Math.max(a.degree, b.degree);
-        const degPull = 1 + Math.min(1.3, Math.sqrt(maxDeg) * 0.25);
+        const degPull = 1 + Math.min(1.25, Math.sqrt(maxDeg) * 0.22);
 
         if (l.kind === "frontier") {
           if (!isDraggedLink) continue;
           const force = (dist - 210) * 0.04;
           const fx = (dx / dist) * force;
           const fy = (dy / dist) * force;
-          if (a !== state.draggedNode) { a.vx += fx; a.vy += fy; }
-          if (b !== state.draggedNode) { b.vx -= fx; b.vy -= fy; }
+          if (a !== dragged) { a.vx += fx; a.vy += fy; }
+          if (b !== dragged) { b.vx -= fx; b.vy -= fy; }
           continue;
         }
 
@@ -2302,17 +2336,17 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
         let stiffness;
 
         if (l.kind === "tree") {
+          const child = a.kind === "theme" ? b : a;
           const hub = a.kind === "theme" ? a : b;
-          targetLen = hub.innerRange * 1.08;
-          stiffness = (isDraggedLink ? 0.055 : 0.044) * degPull;
+          targetLen = child.orbitR || (hub.innerRange * 1.06);
+          stiffness = (isDraggedLink ? 0.055 : 0.042) * degPull;
         } else if (l.sameIsland) {
-          const baseMin = Math.max(92, (a.innerRange + b.innerRange) * 0.65);
-          targetLen = Math.max(baseMin, 138 - Math.min(26, maxDeg * 2.2));
-          stiffness = (isDraggedLink ? 0.048 : 0.017) * degPull;
+          const baseMin = Math.max(66, (a.innerRange + b.innerRange) * 0.62);
+          targetLen = Math.max(baseMin, 125 * spacingScale - Math.min(22, maxDeg * 1.8));
+          stiffness = (isDraggedLink ? 0.048 : 0.015) * degPull;
         } else {
-          // Cross-island concept bridges stay gentle so islands keep round, readable constellations
           targetLen = isDraggedLink ? 210 : 320;
-          stiffness = isDraggedLink ? 0.038 : 0.0042;
+          stiffness = isDraggedLink ? 0.038 : 0.0036;
         }
 
         const displacement = dist - targetLen;
@@ -2323,17 +2357,17 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
         const fy = (dy / dist) * force;
 
         const invSum = 1 / (a.hubMass + b.hubMass);
-        const wA = b === state.draggedNode ? 1.0 : (b.hubMass * invSum);
-        const wB = a === state.draggedNode ? 1.0 : (a.hubMass * invSum);
+        const wA = b === dragged ? 1.0 : (b.hubMass * invSum);
+        const wB = a === dragged ? 1.0 : (a.hubMass * invSum);
 
-        if (a !== state.draggedNode) { a.vx += fx * wA; a.vy += fy * wA; }
-        if (b !== state.draggedNode) { b.vx -= fx * wB; b.vy -= fy * wB; }
+        if (a !== dragged) { a.vx += fx * wA; a.vy += fy * wA; }
+        if (b !== dragged) { b.vx -= fx * wB; b.vy -= fy * wB; }
       }
 
       // 4. Outer ring constraint & angular island-tracking for potential (frontier) notes
-      for (let i = 0; i < N; i++) {
-        const n = nodes[i];
-        if (n.kind !== "frontier" || n === state.draggedNode) continue;
+      for (let i = 0; i < F; i++) {
+        const n = frontierList[i];
+        if (n === dragged) continue;
 
         const rx = n.x - coreCx;
         const ry = n.y - coreCy;
@@ -2369,21 +2403,21 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
 
             const tx = -ury;
             const ty = urx;
-            const tangForce = diff * Math.min(r, 1100) * 0.022;
+            const tangForce = diff * Math.min(r, 1200) * 0.022;
             n.vx += tx * tangForce;
             n.vy += ty * tangForce;
           }
         }
       }
 
-      // 5. Gentle global gravity keeps the main archipelago centered + track total kinetic energy
+      // 5. Gentle global gravity keeps the main archipelago centered + track kinetic energy
       let maxVel = 0;
       for (let i = 0; i < N; i++) {
         const n = nodes[i];
-        if (n === state.draggedNode) continue;
+        if (n === dragged) continue;
 
         if (n.kind !== "frontier") {
-          const grav = n.kind === "theme" ? 0.002 : 0.00055;
+          const grav = n.kind === "theme" ? 0.0022 : 0.0005;
           n.vx += (WORLD_CX - n.x) * grav;
           n.vy += (WORLD_CY - n.y) * grav;
 
@@ -2412,29 +2446,28 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
         n.y += n.vy;
       }
 
-      if (!forceRun && !state.draggedNode) {
-        if (maxVel < 0.08) {
-          state.physicsEnergy *= 0.88;
+      if (!forceRun && !dragged) {
+        if (maxVel < 0.09) {
+          state.physicsEnergy *= 0.86;
         } else {
-          state.physicsEnergy = Math.min(1, state.physicsEnergy * 0.992);
+          state.physicsEnergy = Math.min(1, state.physicsEnergy * 0.99);
         }
       }
     }
 
     /* =====================================================================
-       Drawing Helper for a Single Node Dot (Scale-Aware, Crisp, Zero Clump)
+       Drawing Helpers: Scale-Aware Visual Radius + Batched High-FPS Rendering
        ===================================================================== */
     function getVisualRadius(n, { isHovered = false, isHit = false, unscaled = false } = {}) {
       let scaleMul = 1.0;
       if (!unscaled) {
         const s = state.cam.scale;
-        // Linear scaling below 0.38 keeps relative spacing constant so dots never overlap when zoomed out;
-        // sub-linear cap above 0.38 lets dots grow gently when zooming in without crowding.
         scaleMul = s <= 0.38
           ? s / 0.38
           : Math.min(1.65, 1.0 + Math.pow(s - 0.38, 0.72) * 0.42);
       }
-      const base = Math.max(2.6, n.radius * scaleMul);
+      const minFloor = nodes.length > 250 ? 1.85 : 2.6;
+      const base = Math.max(minFloor, n.radius * scaleMul);
       const boost = Math.min(1.15, Math.max(0.6, scaleMul));
       return isHovered ? base + 1.8 * boost : (isHit ? base + 1.3 * boost : base);
     }
@@ -2485,8 +2518,103 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
       ctx.restore();
     }
 
+    function strokeEdgeBatch(ctx, list, style, width, dashed = false) {
+      if (!list.length) return;
+      ctx.beginPath();
+      if (dashed) ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = style;
+      ctx.lineWidth = width;
+      for (let i = 0; i < list.length; i++) {
+        const l = list[i];
+        ctx.moveTo(l.source.screenX, l.source.screenY);
+        ctx.lineTo(l.target.screenX, l.target.screenY);
+      }
+      ctx.stroke();
+      if (dashed) ctx.setLineDash([]);
+    }
+
+    function drawBatchedNodes(ctx, nodeList, alpha) {
+      if (!nodeList.length) return;
+      const byColor = new Map();
+      const frontierList = [];
+      const conflictList = [];
+      const PI2 = Math.PI * 2;
+
+      for (let i = 0; i < nodeList.length; i++) {
+        const n = nodeList[i];
+        if (n.status === "conflict") conflictList.push(n);
+        if (n.kind === "frontier") {
+          frontierList.push(n);
+        } else {
+          let group = byColor.get(n.color);
+          if (!group) {
+            group = [];
+            byColor.set(n.color, group);
+          }
+          group.push(n);
+        }
+      }
+
+      ctx.globalAlpha = alpha;
+
+      // Batch solid filled dots per theme color (at most ~16 fill calls even for 1,000+ nodes)
+      byColor.forEach((group, color) => {
+        ctx.beginPath();
+        ctx.fillStyle = color;
+        for (let i = 0; i < group.length; i++) {
+          const n = group[i];
+          const r = getVisualRadius(n);
+          ctx.moveTo(n.screenX + r, n.screenY);
+          ctx.arc(n.screenX, n.screenY, r, 0, PI2);
+        }
+        ctx.fill();
+      });
+
+      // Batch conflict rings
+      if (conflictList.length) {
+        ctx.beginPath();
+        ctx.strokeStyle = "#b87a44";
+        ctx.lineWidth = 1.3;
+        for (let i = 0; i < conflictList.length; i++) {
+          const n = conflictList[i];
+          const r = getVisualRadius(n) + 2.6;
+          ctx.moveTo(n.screenX + r, n.screenY);
+          ctx.arc(n.screenX, n.screenY, r, 0, PI2);
+        }
+        ctx.stroke();
+      }
+
+      // Batch frontier dashed circles
+      if (frontierList.length) {
+        ctx.beginPath();
+        ctx.fillStyle = "#151619";
+        for (let i = 0; i < frontierList.length; i++) {
+          const n = frontierList[i];
+          const r = getVisualRadius(n);
+          ctx.moveTo(n.screenX + r, n.screenY);
+          ctx.arc(n.screenX, n.screenY, r, 0, PI2);
+        }
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.setLineDash([2.5, 2.5]);
+        ctx.strokeStyle = "#6c7078";
+        ctx.lineWidth = 1.35;
+        for (let i = 0; i < frontierList.length; i++) {
+          const n = frontierList[i];
+          const r = getVisualRadius(n);
+          ctx.moveTo(n.screenX + r, n.screenY);
+          ctx.arc(n.screenX, n.screenY, r, 0, PI2);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      ctx.globalAlpha = 1.0;
+    }
+
     /* =====================================================================
-       Synchronized Dual-Canvas Render Loop
+       Synchronized Dual-Canvas Render Loop (Frustum-Culled & Batched)
        ===================================================================== */
     function renderFrame() {
       stepPhysics(false);
@@ -2497,11 +2625,14 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
       const mobileSearching = searching && state.isMobile;
       const searchVisible = desktopSearching && !state.openCardId;
       const LERP = 0.14;
+      const s = state.cam.scale;
+      const cx = state.cam.x;
+      const cy = state.cam.y;
 
       for (let i = 0; i < nodes.length; i++) {
         const n = nodes[i];
-        n.baseScreenX = n.x * state.cam.scale + state.cam.x;
-        n.baseScreenY = n.y * state.cam.scale + state.cam.y;
+        n.baseScreenX = n.x * s + cx;
+        n.baseScreenY = n.y * s + cy;
 
         if (desktopSearching && state.searchHits.has(n.id) && n.ovalTargetX !== null) {
           n.screenX += (n.ovalTargetX - n.screenX) * LERP;
@@ -2526,13 +2657,13 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
       nodesCtx.clearRect(0, 0, vw, vh);
 
       const activeNode = state.draggedNode || state.hoveredNode;
+      const pad = 44;
 
       // Subtle architectural hairline ring marking the outer potential-notes belt
       if (!searching && nodes.some(n => n.kind === "frontier")) {
-        const ringCx = coreCx * state.cam.scale + state.cam.x;
-        const ringCy = coreCy * state.cam.scale + state.cam.y;
-        const ringR = coreRadius * 1.23 * state.cam.scale;
-        edgesCtx.save();
+        const ringCx = coreCx * s + cx;
+        const ringCy = coreCy * s + cy;
+        const ringR = coreRadius * 1.21 * s;
         edgesCtx.beginPath();
         edgesCtx.setLineDash([3, 7]);
         edgesCtx.strokeStyle = "rgba(255, 255, 255, 0.055)";
@@ -2540,74 +2671,77 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
         edgesCtx.arc(ringCx, ringCy, ringR, 0, Math.PI * 2);
         edgesCtx.stroke();
         edgesCtx.setLineDash([]);
-        edgesCtx.restore();
       }
 
-      // LAYER 1 (#edgesCanvas): Skip result connections during mobile search to keep it clutter-free
+      // LAYER 1 (#edgesCanvas): Batched & frustum-culled edges (skipped on mobile search)
       if (!mobileSearching) {
-        for (let i = 0; i < links.length; i++) {
-          const l = links[i];
-          const a = l.source;
-          const b = l.target;
+        if (desktopSearching) {
+          const bBoth = [], bOne = [], bBg = [], bFr = [];
+          for (let i = 0; i < links.length; i++) {
+            const l = links[i];
+            const a = l.source;
+            const b = l.target;
+            if ((a.screenX < -pad && b.screenX < -pad) || (a.screenX > vw + pad && b.screenX > vw + pad) ||
+                (a.screenY < -pad && b.screenY < -pad) || (a.screenY > vh + pad && b.screenY > vh + pad)) continue;
 
-          let stroke;
-          let width;
-
-          if (desktopSearching) {
             const hitA = state.searchHits.has(a.id);
             const hitB = state.searchHits.has(b.id);
-            if (hitA && hitB) {
-              stroke = "rgba(210, 175, 140, 0.42)";
-              width = 1.4;
-            } else if (hitA || hitB) {
-              stroke = "rgba(210, 216, 224, 0.14)";
-              width = 1.0;
-            } else {
-              stroke = "rgba(210, 216, 224, 0.08)";
-              width = 0.9;
-            }
-          } else {
-            const isConnectedHover = activeNode && (a === activeNode || b === activeNode);
-            if (isConnectedHover) {
-              stroke = hexToRgba(activeNode.color, 0.88);
-              width = 1.85;
-            } else if (l.kind === "rel" && l.sameIsland) {
-              stroke = "rgba(210, 216, 224, 0.32)";
-              width = 1.1;
-            } else if (l.kind === "rel" && !l.sameIsland) {
-              stroke = "rgba(190, 198, 212, 0.12)";
-              width = 0.9;
+            if (l.kind === "frontier") bFr.push(l);
+            else if (hitA && hitB) bBoth.push(l);
+            else if (hitA || hitB) bOne.push(l);
+            else bBg.push(l);
+          }
+          strokeEdgeBatch(edgesCtx, bBg, "rgba(210, 216, 224, 0.07)", 0.85);
+          strokeEdgeBatch(edgesCtx, bFr, "rgba(180, 186, 196, 0.12)", 0.9, true);
+          strokeEdgeBatch(edgesCtx, bOne, "rgba(210, 216, 224, 0.14)", 1.0);
+          strokeEdgeBatch(edgesCtx, bBoth, "rgba(210, 175, 140, 0.44)", 1.4);
+        } else {
+          const bTree = [], bIntra = [], bCross = [], bFr = [], bHover = [], bHoverFr = [];
+          const denseZoomedOut = links.length > 650 && s < 0.24;
+
+          for (let i = 0; i < links.length; i++) {
+            const l = links[i];
+            const a = l.source;
+            const b = l.target;
+            if ((a.screenX < -pad && b.screenX < -pad) || (a.screenX > vw + pad && b.screenX > vw + pad) ||
+                (a.screenY < -pad && b.screenY < -pad) || (a.screenY > vh + pad && b.screenY > vh + pad)) continue;
+
+            if (activeNode && (a === activeNode || b === activeNode)) {
+              if (l.kind === "frontier") bHoverFr.push(l);
+              else bHover.push(l);
+            } else if (l.kind === "frontier") {
+              bFr.push(l);
             } else if (l.kind === "tree") {
-              stroke = "rgba(210, 216, 224, 0.24)";
-              width = 1.0;
+              bTree.push(l);
+            } else if (l.sameIsland) {
+              bIntra.push(l);
             } else {
-              stroke = "rgba(180, 186, 196, 0.22)";
-              width = 1.0;
+              bCross.push(l);
             }
           }
 
-          edgesCtx.beginPath();
-          if (l.kind === "frontier") edgesCtx.setLineDash([4, 4]);
-          else edgesCtx.setLineDash([]);
-          edgesCtx.strokeStyle = stroke;
-          edgesCtx.lineWidth = width;
-          edgesCtx.moveTo(a.screenX, a.screenY);
-          edgesCtx.lineTo(b.screenX, b.screenY);
-          edgesCtx.stroke();
+          strokeEdgeBatch(edgesCtx, bCross, denseZoomedOut ? "rgba(190, 198, 212, 0.055)" : "rgba(190, 198, 212, 0.11)", 0.85);
+          strokeEdgeBatch(edgesCtx, bTree, denseZoomedOut ? "rgba(210, 216, 224, 0.14)" : "rgba(210, 216, 224, 0.22)", 0.95);
+          strokeEdgeBatch(edgesCtx, bIntra, denseZoomedOut ? "rgba(210, 216, 224, 0.20)" : "rgba(210, 216, 224, 0.30)", 1.05);
+          strokeEdgeBatch(edgesCtx, bFr, "rgba(180, 186, 196, 0.20)", 0.95, true);
+          if (activeNode) {
+            const hiColor = hexToRgba(activeNode.color, 0.88);
+            strokeEdgeBatch(edgesCtx, bHover, hiColor, 1.85);
+            strokeEdgeBatch(edgesCtx, bHoverFr, hiColor, 1.75, true);
+          }
         }
-        edgesCtx.setLineDash([]);
       }
 
-      // NODES SPLIT ACROSS LAYER 1 (dimmed) AND LAYER 3 (crisp foreground)
+      // NODES SPLIT ACROSS LAYER 1 (dimmed) AND LAYER 3 (crisp foreground), Frustum-Culled & Batched
       const selectedId = (searchVisible && state.searchNavActive)
         ? state.searchResults[state.searchSelectedIdx]?.node.id
         : null;
 
-      for (let i = 0; i < nodes.length; i++) {
-        const n = nodes[i];
-        if (desktopSearching) {
-          const isHit = state.searchHits.has(n.id);
-          if (isHit) {
+      if (desktopSearching) {
+        const dimmedVisible = [];
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          if (state.searchHits.has(n.id)) {
             drawNodeDot(nodesCtx, n, {
               isHovered: false,
               isHit: true,
@@ -2615,24 +2749,33 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
               alpha: 1.0,
               unscaled: true
             });
-          } else {
-            drawNodeDot(edgesCtx, n, {
-              isHovered: false,
-              isHit: false,
-              isSelectedHit: false,
-              alpha: 0.24
-            });
+          } else if (n.screenX >= -pad && n.screenX <= vw + pad && n.screenY >= -pad && n.screenY <= vh + pad) {
+            dimmedVisible.push(n);
           }
-        } else if (mobileSearching) {
-          drawNodeDot(edgesCtx, n, {
-            isHovered: false,
-            isHit: false,
-            isSelectedHit: false,
-            alpha: 0.16
-          });
-        } else {
-          drawNodeDot(nodesCtx, n, {
-            isHovered: n === activeNode,
+        }
+        drawBatchedNodes(edgesCtx, dimmedVisible, 0.24);
+      } else if (mobileSearching) {
+        const visibleNodes = [];
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          if (n.screenX >= -pad && n.screenX <= vw + pad && n.screenY >= -pad && n.screenY <= vh + pad) {
+            visibleNodes.push(n);
+          }
+        }
+        drawBatchedNodes(edgesCtx, visibleNodes, 0.16);
+      } else {
+        const visibleNodes = [];
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          if (n === activeNode) continue;
+          if (n.screenX >= -pad && n.screenX <= vw + pad && n.screenY >= -pad && n.screenY <= vh + pad) {
+            visibleNodes.push(n);
+          }
+        }
+        drawBatchedNodes(nodesCtx, visibleNodes, 1.0);
+        if (activeNode) {
+          drawNodeDot(nodesCtx, activeNode, {
+            isHovered: true,
             isHit: false,
             isSelectedHit: false,
             alpha: 1.0
@@ -2675,9 +2818,13 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
       for (let i = nodes.length - 1; i >= 0; i--) {
         const n = nodes[i];
         if (searching && !state.searchHits.has(n.id)) continue;
-        const d = Math.hypot(mx - n.screenX, my - n.screenY);
         const visR = getVisualRadius(n, { unscaled: searching });
         const hitR = Math.max(minHit, visR + (isTouch ? 12 : 7));
+        const dx = mx - n.screenX;
+        if (dx > hitR || dx < -hitR) continue;
+        const dy = my - n.screenY;
+        if (dy > hitR || dy < -hitR) continue;
+        const d = Math.hypot(dx, dy);
         if (d <= hitR && d < bestDist) {
           best = n;
           bestDist = d;
@@ -2770,7 +2917,7 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
         const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
         const midX = (pts[0].x + pts[1].x) / 2;
         const midY = (pts[0].y + pts[1].y) / 2;
-        const nextScale = Math.max(0.16, Math.min(2.6, pinchStartScale * (dist / pinchStartDist)));
+        const nextScale = Math.max(0.06, Math.min(2.6, pinchStartScale * (dist / pinchStartDist)));
         state.cam.scale = nextScale;
         state.cam.x = midX - pinchWorldMidX * nextScale;
         state.cam.y = midY - pinchWorldMidY * nextScale;
@@ -2851,7 +2998,7 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
 
       const zoomingOut = e.deltaY > 0;
       const factor = zoomingOut ? 0.915 : 1.09;
-      const nextScale = Math.max(0.16, Math.min(2.6, state.cam.scale * factor));
+      const nextScale = Math.max(0.06, Math.min(2.6, state.cam.scale * factor));
       const wx = (e.clientX - state.cam.x) / state.cam.scale;
       const wy = (e.clientY - state.cam.y) / state.cam.scale;
 
@@ -2872,24 +3019,23 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
     }, { passive: false });
 
     /* =====================================================================
-       Ambient Type-to-Search (Desktop Oval + Mobile Bottom-Up Ranked List)
+       Ambient Type-to-Search (Pre-Indexed Sub-ms Search for 1,000+ Entries)
        ===================================================================== */
     function runSearch(rawQuery) {
       const q = normalize(rawQuery.trim());
-      if (!q) return [];
+      if (!q) {
+        state.searchTotalMatches = 0;
+        return [];
+      }
       const results = [];
-      nodes.forEach(n => {
-        const title = normalize(n.title);
-        const en = normalize(n.en || "");
-        const aliases = (n.aliases || []).map(normalize).join(" ");
-        const def = normalize(n.def || n.why || "");
-        const facts = (n.facts || []).map(normalize).join(" ");
-        const predmet = (n.predmet || []).map(normalize).join(" ");
-        const themeLabel = n.theme ? normalize(themeMap.get(n.theme)?.label || "") : "";
+      const qLen = q.length;
 
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        const title = n._sTitle || "";
         let score = 0;
         let pct = 0;
-        const titleRatio = Math.min(1, q.length / Math.max(1, title.length));
+        const titleRatio = Math.min(1, qLen / Math.max(1, title.length));
 
         if (title === q) {
           score = 100;
@@ -2897,28 +3043,31 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
         } else if (title.startsWith(q)) {
           score = 84 + titleRatio * 14;
           pct = Math.round(82 + titleRatio * 15);
-        } else if (title.includes(q)) {
+        } else {
           const idx = title.indexOf(q);
-          const posBonus = Math.max(0, 1 - idx / Math.max(1, title.length));
-          score = 62 + titleRatio * 14 + posBonus * 6;
-          pct = Math.round(66 + titleRatio * 12 + posBonus * 6);
-        } else if (en.includes(q) || aliases.includes(q)) {
-          score = 48 + Math.min(10, q.length * 1.5);
-          pct = Math.round(54 + Math.min(16, titleRatio * 18));
-        } else if (def.includes(q)) {
-          score = 30 + Math.min(8, q.length);
-          pct = Math.round(36 + Math.min(16, (q.length / 8) * 14));
-        } else if (facts.includes(q) || predmet.includes(q) || themeLabel.includes(q)) {
-          score = 14 + Math.min(6, q.length);
-          pct = Math.round(18 + Math.min(14, (q.length / 8) * 12));
+          if (idx !== -1) {
+            const posBonus = Math.max(0, 1 - idx / Math.max(1, title.length));
+            score = 62 + titleRatio * 14 + posBonus * 6;
+            pct = Math.round(66 + titleRatio * 12 + posBonus * 6);
+          } else if (n._sEnAlias && n._sEnAlias.indexOf(q) !== -1) {
+            score = 48 + Math.min(10, qLen * 1.5);
+            pct = Math.round(54 + Math.min(16, titleRatio * 18));
+          } else if (n._sDef && n._sDef.indexOf(q) !== -1) {
+            score = 30 + Math.min(8, qLen);
+            pct = Math.round(36 + Math.min(16, (qLen / 8) * 14));
+          } else if (n._sExtra && n._sExtra.indexOf(q) !== -1) {
+            score = 14 + Math.min(6, qLen);
+            pct = Math.round(18 + Math.min(14, (qLen / 8) * 12));
+          }
         }
 
         if (score > 0) {
           results.push({ node: n, score, pct: Math.max(15, Math.min(100, pct)) });
         }
-      });
+      }
 
-      const limit = state.isMobile ? 60 : 22;
+      state.searchTotalMatches = results.length;
+      const limit = state.isMobile ? 80 : 22;
       return results
         .sort((a, b) => b.pct - a.pct || b.score - a.score || b.node.degree - a.node.degree)
         .slice(0, limit);
@@ -2939,7 +3088,11 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
         return;
       }
 
-      mobileSearchMeta.textContent = `${results.length} ${results.length === 1 ? "shoda" : (results.length < 5 ? "shody" : "shod")} · nejlepší dole`;
+      const total = state.searchTotalMatches;
+      const countText = total > results.length
+        ? `top ${results.length} z ${total} shod`
+        : `${results.length} ${results.length === 1 ? "shoda" : (results.length < 5 ? "shody" : "shod")}`;
+      mobileSearchMeta.textContent = `${countText} · nejlepší dole`;
 
       // Reverse order: lowest % match at the top, highest % match right above the bottom search field
       const bottomUp = [...results].reverse();
@@ -3264,8 +3417,74 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
     mobileSearchBackdrop.addEventListener("click", dismissMobileSearch);
 
     /* =====================================================================
-       Expanded Concept Definition Card (Artcraft Editorial Panel)
+       Expanded Concept Definition Card (Artcraft Editorial Panel + Charts)
        ===================================================================== */
+    function renderChartSvg(chart, accentColor) {
+      if (!chart || !Array.isArray(chart.data) || !chart.data.length) return "";
+      const items = chart.data
+        .map(d => ({
+          label: String(d.label ?? ""),
+          value: Number(d.value),
+          color: typeof d.color === "string" && d.color ? d.color : accentColor
+        }))
+        .filter(d => Number.isFinite(d.value));
+      if (!items.length) return "";
+
+      const maxVal = Math.max(1e-6, ...items.map(d => Math.abs(d.value)));
+      const unit = chart.unit ? ` ${esc(chart.unit)}` : "";
+      const type = String(chart.type || "bar").toLowerCase();
+
+      if (type === "line" && items.length >= 2) {
+        const w = 340, h = 152, padL = 34, padR = 16, padT = 18, padB = 28;
+        const plotW = w - padL - padR;
+        const plotH = h - padT - padB;
+        const minVal = Math.min(0, ...items.map(d => d.value));
+        const span = Math.max(1e-6, maxVal - minVal);
+        const pts = items.map((d, i) => {
+          const x = padL + (i / (items.length - 1)) * plotW;
+          const y = padT + plotH - ((d.value - minVal) / span) * plotH;
+          return { x, y, ...d };
+        });
+        const poly = pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+        return `
+          <svg viewBox="0 0 ${w} ${h}" fill="none">
+            <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+            <line x1="${padL}" y1="${padT + plotH}" x2="${w - padR}" y2="${padT + plotH}" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+            <line x1="${padL}" y1="${padT + plotH / 2}" x2="${w - padR}" y2="${padT + plotH / 2}" stroke="rgba(255,255,255,0.06)" stroke-dasharray="3 3"/>
+            <polyline points="${poly}" stroke="${esc(accentColor)}" stroke-width="2" fill="none"/>
+            ${pts.map(p => `
+              <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.4" fill="${esc(p.color)}" stroke="#151619" stroke-width="1.2"/>
+              <text x="${p.x.toFixed(1)}" y="${(p.y - 7).toFixed(1)}" font-family="JetBrains Mono" font-size="8.5" fill="#d9dce1" text-anchor="middle">${esc(String(p.value))}</text>
+              <text x="${p.x.toFixed(1)}" y="${h - 9}" font-family="JetBrains Mono" font-size="8.5" fill="#8a8f99" text-anchor="middle">${esc(p.label.slice(0, 10))}</text>
+            `).join("")}
+            <text x="${padL - 5}" y="${padT + 4}" font-family="JetBrains Mono" font-size="8" fill="#8a8f99" text-anchor="end">${esc(String(Math.round(maxVal * 10) / 10))}</text>
+            <text x="${padL - 5}" y="${padT + plotH + 3}" font-family="JetBrains Mono" font-size="8" fill="#8a8f99" text-anchor="end">${esc(String(Math.round(minVal * 10) / 10))}</text>
+          </svg>`;
+      }
+
+      // Horizontal bar chart scales cleanly for 2..12 items without overlapping x-axis labels
+      const rowH = 24;
+      const w = 340;
+      const h = Math.max(76, items.length * rowH + 14);
+      const labelW = 96;
+      const valW = 54;
+      const barMaxW = w - labelW - valW - 16;
+
+      return `
+        <svg viewBox="0 0 ${w} ${h}" fill="none">
+          ${items.map((d, idx) => {
+            const y = 10 + idx * rowH;
+            const bw = Math.max(4, (Math.abs(d.value) / maxVal) * barMaxW);
+            return `
+              <text x="${labelW - 8}" y="${y + 13}" font-family="JetBrains Mono" font-size="9.5" fill="#d9dce1" text-anchor="end">${esc(d.label.slice(0, 14))}</text>
+              <rect x="${labelW}" y="${y + 3}" width="${barMaxW}" height="12" fill="rgba(255,255,255,0.04)"/>
+              <rect x="${labelW}" y="${y + 3}" width="${bw.toFixed(1)}" height="12" fill="${esc(d.color)}"/>
+              <text x="${(labelW + barMaxW + 8).toFixed(1)}" y="${y + 13}" font-family="JetBrains Mono" font-size="9" fill="#8a8f99">${esc(String(d.value))}${unit}</text>
+            `;
+          }).join("")}
+        </svg>`;
+    }
+
     function buildConnectionsHtml(nodeId) {
       const list = adj.get(nodeId) || [];
       if (!list.length) {
@@ -3394,27 +3613,47 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
         </div>` : "";
 
       let mediaHtml = "";
-      if (n.media) {
-        if (MEDIA_SVGS[n.media]) {
-          mediaHtml = `
-            <div class="card-section">
-              <div class="media-frame">
-                <div class="media-head"><span>Schéma · ${esc(n.media)}</span><span>Excalidraw</span></div>
-                <div class="media-svg-wrap">${MEDIA_SVGS[n.media]}</div>
-              </div>
-            </div>`;
-        } else {
-          const imgKey = n.media.split("/").pop().toLowerCase();
-          const imgUrl = customImages.get(n.media) || customImages.get(imgKey);
-          if (imgUrl) {
-            mediaHtml = `
+      const imageSpec = n.image || (n.media && !MEDIA_SVGS[n.media] ? n.media : null);
+      if (n.media && MEDIA_SVGS[n.media]) {
+        mediaHtml += `
+          <div class="card-section">
+            <div class="media-frame">
+              <div class="media-head"><span>Schéma · ${esc(n.media)}</span><span>Excalidraw</span></div>
+              <div class="media-svg-wrap">${MEDIA_SVGS[n.media]}</div>
+            </div>
+          </div>`;
+      } else if (imageSpec) {
+        const rawSrc = typeof imageSpec === "string" ? imageSpec : (imageSpec.url || imageSpec.src || "");
+        const caption = typeof imageSpec === "object" && imageSpec ? (imageSpec.caption || "") : "";
+        const imgKey = rawSrc.split("/").pop().toLowerCase();
+        const resolvedUrl = customImages.get(rawSrc) || customImages.get(imgKey) || rawSrc;
+        if (resolvedUrl) {
+          const isExternal = /^https?:\/\//i.test(resolvedUrl) || /^\.?\//.test(resolvedUrl) || /^blob:/i.test(resolvedUrl) || /\.(png|jpe?g|webp|gif|svg)(\?.*)?$/i.test(resolvedUrl);
+          if (isExternal) {
+            mediaHtml += `
               <div class="card-section">
                 <div class="media-frame">
-                  <div class="media-head"><span>Příloha · ${esc(n.media)}</span><span>lokální obrázek</span></div>
-                  <div class="media-svg-wrap"><img src="${imgUrl}" alt="${esc(n.title)}"></div>
+                  <div class="media-head"><span>Obrázek · ${esc(imgKey || rawSrc)}</span><span>příloha</span></div>
+                  <div class="media-svg-wrap">
+                    <img src="${esc(resolvedUrl)}" alt="${esc(n.title)}" loading="lazy" onerror="this.outerHTML='<div class=&quot;media-fallback&quot;>Obrázek se nepodařilo načíst (${esc(imgKey || rawSrc)})</div>'">
+                  </div>
+                  ${caption ? `<div class="media-caption">${esc(caption)}</div>` : ""}
                 </div>
               </div>`;
           }
+        }
+      }
+
+      if (n.chart && Array.isArray(n.chart.data) && n.chart.data.length) {
+        const chartSvg = renderChartSvg(n.chart, n.color);
+        if (chartSvg) {
+          mediaHtml += `
+            <div class="card-section">
+              <div class="media-frame">
+                <div class="media-head"><span>${esc(n.chart.title || "Graf")}</span><span>${esc(String(n.chart.type || "bar").toUpperCase())}</span></div>
+                <div class="media-svg-wrap">${chartSvg}</div>
+              </div>
+            </div>`;
         }
       }
 
@@ -3536,8 +3775,166 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
     });
 
     /* =====================================================================
-       Folder / Obsidian Markdown & JSON Loader
+       External JSON Normalizer + Folder / Obsidian Markdown Loader
        ===================================================================== */
+    function normalizeJsonDataset(parsed, fallbackSourceName = "Externí JSON") {
+      if (!parsed || typeof parsed !== "object") return null;
+      const rawConcepts = Array.isArray(parsed.concepts)
+        ? parsed.concepts
+        : (Array.isArray(parsed.nodes) ? parsed.nodes : []);
+      if (!rawConcepts.length) return null;
+
+      const themeById = new Map();
+      const themeIdByNorm = new Map();
+
+      (Array.isArray(parsed.themes) ? parsed.themes : []).forEach((t, idx) => {
+        const label = String(t.label || t.title || t.name || t.id || `Téma ${idx + 1}`);
+        const id = String(t.id || ("t-" + slugify(label)));
+        const themeObj = {
+          id,
+          label,
+          color: t.color || THEME_PALETTE[themeById.size % THEME_PALETTE.length],
+          x: typeof t.x === "number" ? t.x : undefined,
+          y: typeof t.y === "number" ? t.y : undefined,
+          _presetCoords: typeof t.x === "number" && typeof t.y === "number"
+        };
+        themeById.set(id, themeObj);
+        themeIdByNorm.set(normalize(id), id);
+        themeIdByNorm.set(normalize(label), id);
+      });
+
+      const ensureTheme = rawTheme => {
+        const labelStr = String(rawTheme || "Obecné").trim() || "Obecné";
+        const norm = normalize(labelStr);
+        if (themeIdByNorm.has(norm)) return themeIdByNorm.get(norm);
+        const id = labelStr.startsWith("t-") ? labelStr : ("t-" + slugify(labelStr));
+        if (!themeById.has(id)) {
+          themeById.set(id, {
+            id,
+            label: labelStr,
+            color: THEME_PALETTE[themeById.size % THEME_PALETTE.length]
+          });
+        }
+        themeIdByNorm.set(norm, id);
+        themeIdByNorm.set(normalize(id), id);
+        return id;
+      };
+
+      const usedIds = new Set();
+      const lookupByNorm = new Map();
+      const concepts = [];
+      const inlineLinkQueue = [];
+
+      rawConcepts.forEach((raw, idx) => {
+        const title = String(raw.title || raw.name || raw.label || raw.id || `Pojem ${idx + 1}`).trim();
+        let id = raw.id ? String(raw.id) : slugify(title);
+        if (usedIds.has(id)) {
+          let sfx = 2;
+          while (usedIds.has(`${id}-${sfx}`)) sfx++;
+          id = `${id}-${sfx}`;
+        }
+        usedIds.add(id);
+
+        const themeId = ensureTheme(raw.theme || raw.category || raw.group || "Obecné");
+        const concept = {
+          id,
+          title,
+          en: raw.en ? String(raw.en) : "",
+          aliases: Array.isArray(raw.aliases) ? raw.aliases.map(String) : [],
+          theme: themeId,
+          predmet: Array.isArray(raw.predmet) ? raw.predmet.map(String) : (raw.predmet ? [String(raw.predmet)] : []),
+          def: String(raw.def || raw.definition || raw.description || ""),
+          facts: Array.isArray(raw.facts) ? raw.facts.map(String) : [],
+          media: raw.media || "",
+          image: raw.image || null,
+          chart: raw.chart || null,
+          source: raw.source ? String(raw.source) : "",
+          status: raw.status === "conflict" ? "conflict" : "active",
+          conflict: raw.conflict || null,
+          x: typeof raw.x === "number" ? raw.x : undefined,
+          y: typeof raw.y === "number" ? raw.y : undefined
+        };
+        concepts.push(concept);
+        lookupByNorm.set(normalize(id), id);
+        lookupByNorm.set(normalize(title), id);
+        concept.aliases.forEach(al => lookupByNorm.set(normalize(al), id));
+
+        if (Array.isArray(raw.links)) {
+          raw.links.forEach(lnk => {
+            if (typeof lnk === "string") inlineLinkQueue.push([id, lnk, ""]);
+            else if (Array.isArray(lnk) && lnk[0]) inlineLinkQueue.push([id, String(lnk[0]), String(lnk[1] || "")]);
+            else if (lnk && typeof lnk === "object" && (lnk.target || lnk.id)) {
+              inlineLinkQueue.push([id, String(lnk.target || lnk.id), String(lnk.why || lnk.label || "")]);
+            }
+          });
+        }
+      });
+
+      const frontier = [];
+      const frontierByNorm = new Map();
+      (Array.isArray(parsed.frontier) ? parsed.frontier : []).forEach((f, idx) => {
+        const title = String(f.title || f.label || f.id || `Budoucí ${idx + 1}`).trim();
+        const id = f.id ? String(f.id) : ("f-" + slugify(title));
+        frontier.push({ id, title, why: String(f.why || f.def || "") });
+        frontierByNorm.set(normalize(id), id);
+        frontierByNorm.set(normalize(title), id);
+      });
+
+      const resolveNodeId = ref => {
+        const str = String(ref || "").trim();
+        if (!str) return null;
+        const norm = normalize(str);
+        if (lookupByNorm.has(norm)) return lookupByNorm.get(norm);
+        if (themeIdByNorm.has(norm)) return themeIdByNorm.get(norm);
+        if (frontierByNorm.has(norm)) return frontierByNorm.get(norm);
+        const slugNorm = normalize(slugify(str));
+        if (lookupByNorm.has(slugNorm)) return lookupByNorm.get(slugNorm);
+        return null;
+      };
+
+      const edges = [];
+      const rawEdges = Array.isArray(parsed.edges)
+        ? parsed.edges
+        : (Array.isArray(parsed.links) ? parsed.links : []);
+
+      rawEdges.forEach(e => {
+        let aRaw, bRaw, why = "";
+        if (Array.isArray(e)) {
+          aRaw = e[0]; bRaw = e[1]; why = String(e[2] || "");
+        } else if (e && typeof e === "object") {
+          aRaw = e.source ?? e.from ?? e.a;
+          bRaw = e.target ?? e.to ?? e.b;
+          why = String(e.why || e.label || "");
+        }
+        const aId = resolveNodeId(aRaw);
+        const bId = resolveNodeId(bRaw);
+        if (aId && bId && aId !== bId) edges.push([aId, bId, why]);
+      });
+
+      inlineLinkQueue.forEach(([srcId, rawTarget, why]) => {
+        let targetId = resolveNodeId(rawTarget);
+        if (!targetId) {
+          const normT = normalize(rawTarget);
+          if (!frontierByNorm.has(normT)) {
+            const fid = "f-" + slugify(rawTarget);
+            frontierByNorm.set(normT, fid);
+            frontier.push({ id: fid, title: rawTarget, why: why || "Odkazovaný pojem bez vlastní definice." });
+          }
+          targetId = frontierByNorm.get(normT);
+        }
+        if (targetId && targetId !== srcId) edges.push([srcId, targetId, why]);
+      });
+
+      const baseLabel = parsed.sourceName || parsed.title || fallbackSourceName;
+      return {
+        themes: Array.from(themeById.values()),
+        concepts,
+        frontier,
+        edges,
+        sourceName: `${baseLabel} · ${concepts.length} pojmů`
+      };
+    }
+
     function parseFrontmatter(raw) {
       const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
       if (!match) return { meta: {}, body: raw };
@@ -3733,21 +4130,17 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
         folderModalStatus.textContent = `Načteno ${mdRecords.length} pojmů ze složky „${folderName}“.`;
         closeFolderModal();
       } else if (jsonDataset) {
-        const themes = Array.isArray(jsonDataset.themes) && jsonDataset.themes.length
-          ? jsonDataset.themes
-          : [{ id: "t-general", label: "Obecné", color: THEME_PALETTE[0] }];
-        loadDataset({
-          themes,
-          concepts: jsonDataset.concepts || [],
-          frontier: jsonDataset.frontier || [],
-          edges: jsonDataset.edges || [],
-          images: imagesMap,
-          sourceName: `${folderName} · ${(jsonDataset.concepts || []).length} pojmů`
-        });
-        folderModalStatus.textContent = `Načten JSON dataset (${(jsonDataset.concepts || []).length} pojmů).`;
-        closeFolderModal();
+        const normalized = normalizeJsonDataset(jsonDataset, folderName);
+        if (normalized) {
+          normalized.images = imagesMap;
+          loadDataset(normalized);
+          folderModalStatus.textContent = `Načten externí JSON (${normalized.concepts.length} pojmů).`;
+          closeFolderModal();
+        } else {
+          folderModalStatus.textContent = "JSON soubor neobsahuje žádné pole concepts/nodes.";
+        }
       } else {
-        folderModalStatus.textContent = "Ve složce nebyly nalezeny žádné .md ani kompatibilní .json soubory.";
+        folderModalStatus.textContent = "Nebyly nalezeny žádné .md ani kompatibilní .json soubory.";
       }
     }
 
@@ -3812,32 +4205,39 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
       folderModalLayer.setAttribute("aria-hidden", "true");
     }
 
-    function downloadSampleMarkdown() {
-      const sample = [
-        "---",
-        "title: DNA-polymeráza",
-        "theme: Replikace DNA",
-        "predmet: [biologie]",
-        "en: DNA polymerase",
-        "---",
-        "Enzym prodlužující řetězec DNA výhradně ve směru 5'→3' od volného 3'-OH konce.",
-        "",
-        "- DNA-polymeráza III zajišťuje hlavní syntézu od primeru",
-        "- Propojení: [[Replikace DNA|hlavní enzym]], [[Primáza|dodává RNA primer]]"
-      ].join("\n");
-      const blob = new Blob([sample], { type: "text/markdown;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "dna-polymeraza.md";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
+    async function tryAutoloadExternalData() {
+      // Optional instant stress-test via URL query: ?benchmark=1000
+      const params = new URLSearchParams(window.location.search);
+      const benchCount = parseInt(params.get("benchmark") || "", 10);
+      if (Number.isFinite(benchCount) && benchCount >= 50) {
+        loadDataset(generateBenchmarkDataset(Math.min(2000, benchCount)));
+        return true;
+      }
 
-    async function tryAutoloadLocalFolder() {
       if (location.protocol === "file:") return false;
+
+      // 1. Try external JSON files (query ?data=... first, then default filenames)
+      const customPath = params.get("data");
+      const jsonCandidates = [];
+      if (customPath && /^[a-zA-Z0-9_./-]+$/.test(customPath) && !customPath.includes("..")) {
+        jsonCandidates.push(customPath);
+      }
+      jsonCandidates.push("./data.json", "./info.json", "./pojmy/data.json");
+
+      for (const url of jsonCandidates) {
+        try {
+          const res = await fetch(url, { cache: "no-store" });
+          if (!res.ok) continue;
+          const parsed = await res.json();
+          const ds = normalizeJsonDataset(parsed, url.replace(/^\.\//, ""));
+          if (ds) {
+            loadDataset(ds);
+            return true;
+          }
+        } catch (_) {}
+      }
+
+      // 2. Fallback: check Obsidian Markdown manifest in ./pojmy/index.json
       try {
         const res = await fetch("./pojmy/index.json", { cache: "no-store" });
         if (!res.ok) return false;
@@ -3862,7 +4262,11 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
     // Folder Modal & File Input Event Listeners
     btnCloseFolderModal.addEventListener("click", closeFolderModal);
     folderModalBackdrop.addEventListener("click", closeFolderModal);
-    btnDownloadSample.addEventListener("click", downloadSampleMarkdown);
+    btnBenchmark1000.addEventListener("click", () => {
+      state.folderHandle = null;
+      loadDataset(generateBenchmarkDataset(1000));
+      closeFolderModal();
+    });
     btnResetDemo.addEventListener("click", () => {
       state.folderHandle = null;
       loadDataset({
@@ -3870,9 +4274,20 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
         concepts: DEMO_CONCEPTS,
         frontier: DEMO_FRONTIER,
         edges: DEMO_EDGES,
-        sourceName: "Ukázková sada · Genetika"
+        sourceName: "Ukázka · čekám na data.json"
       });
       closeFolderModal();
+    });
+
+    btnPickJson.addEventListener("click", () => {
+      jsonFileInput.value = "";
+      jsonFileInput.click();
+    });
+
+    jsonFileInput.addEventListener("change", async e => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      await loadFilesIntoGraph([{ file, relPath: file.name }], file.name);
     });
 
     btnPickFolder.addEventListener("click", async () => {
@@ -4033,14 +4448,14 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
        ===================================================================== */
     async function initApp() {
       resizeCanvases();
-      const loadedLocal = await tryAutoloadLocalFolder();
-      if (!loadedLocal) {
+      const loadedExternal = await tryAutoloadExternalData();
+      if (!loadedExternal) {
         loadDataset({
           themes: DEMO_THEMES,
           concepts: DEMO_CONCEPTS,
           frontier: DEMO_FRONTIER,
           edges: DEMO_EDGES,
-          sourceName: "Ukázková sada · Genetika"
+          sourceName: "Ukázka · čekám na data.json"
         });
       }
       requestAnimationFrame(renderFrame);
