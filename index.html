@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="cs">
 <head>
@@ -1374,10 +1375,20 @@
     }[c]));
 
     function parseJsonSafe(rawText) {
-      let txt = String(rawText || "").replace(/^\uFEFF/, "").trim();
-      if (txt.startsWith("```")) {
-        txt = txt.replace(/^```[^\r\n]*\r?\n/, "").replace(/\r?\n```(?:eof)?\s*$/, "").trim();
+      // Odstraní neviditelné Unicode znaky (mezery nulové šířky, BOM apod.),
+      // které mobilní prohlížeče a editory občas přidávají při kopírování textu.
+      let txt = String(rawText || "")
+        .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, "")
+        .replace(/[\u00A0\u2028\u2029]/g, " ")
+        .trim();
+
+      const fence = "`".repeat(3);
+      if (txt.startsWith(fence)) {
+        const fenceRe = new RegExp(`^${fence}[^\\r\\n]*\\r?\\n`);
+        const endFenceRe = new RegExp(`\\r?\\n${fence}(?:eof)?\\s*$`);
+        txt = txt.replace(fenceRe, "").replace(endFenceRe, "").trim();
       }
+
       try {
         return JSON.parse(txt);
       } catch (firstErr) {
