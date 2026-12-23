@@ -1,0 +1,4008 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Můj Mozek — Mapa znalostí</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <style>
+    /* =====================================================================
+       Artcraft Dark Architectural Editorial Tokens
+       ===================================================================== */
+    :root {
+      --bg: #151619;
+      --grid: rgba(255, 255, 255, 0.022);
+      --surface: #1a1b1f;
+      --surface-card: #1b1c20;
+      --surface-inset: #151619;
+      --surface-hover: #22242a;
+      --border: rgba(255, 255, 255, 0.14);
+      --border-soft: rgba(255, 255, 255, 0.11);
+      --border-strong: rgba(255, 255, 255, 0.34);
+
+      --ink: #d9dce1;
+      --ink-bright: #f2f4f7;
+      --muted: #8a8f99;
+
+      /* Muted dark-harmonizing node palette */
+      --t-info: #6282a3;
+      --t-repl: #4e8a7b;
+      --t-trx: #a87f52;
+      --t-trl: #a16070;
+      --t-reg: #7a8c58;
+      --frontier: #6c7078;
+      --conflict: #b87a44;
+      --conflict-bg: #1e1914;
+      --conflict-border: rgba(184, 122, 68, 0.45);
+
+      /* Flat matte warm brown for ambient search */
+      --search-brown: #b5885e;
+      --search-hl: #d49b66;
+
+      --font-display: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+      /* Dynamic visual viewport metrics for mobile software keyboard tracking */
+      --vv-height: 100dvh;
+      --vv-top: 0px;
+      color-scheme: dark;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      border-radius: 0;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background-color: var(--bg);
+      background-image:
+        linear-gradient(to right, var(--grid) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+      background-size: 48px 48px;
+      color: var(--ink);
+      font-family: var(--font-body);
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+      touch-action: none;
+    }
+
+    button {
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+      border-radius: 0;
+    }
+    :focus-visible {
+      outline: 1px solid var(--border-strong);
+      outline-offset: -1px;
+    }
+
+    /* =====================================================================
+       LAYER 1 (z-index: 10): Edges & Dimmed Background Nodes Canvas
+       ===================================================================== */
+    #edgesCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      z-index: 10;
+      cursor: grab;
+    }
+    #edgesCanvas.panning { cursor: grabbing; }
+    #edgesCanvas.pointer { cursor: pointer; }
+
+    /* =====================================================================
+       LAYER 2 (z-index: 20): Ambient Type-to-Search Overlay (Above Edges!)
+       ===================================================================== */
+    #searchOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      pointer-events: none;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: rgba(9, 10, 12, 0.52);
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+    body.search-active:not(.card-open) #searchOverlay {
+      opacity: 1;
+    }
+    /* On mobile we use the bottom-up list instead of the center word/oval overlay */
+    body.mobile-mode #searchOverlay,
+    body.mobile-mode #searchLabelsContainer {
+      display: none !important;
+    }
+
+    .search-center-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      max-width: min(76vw, 760px);
+    }
+
+    /* Cohesive dark translucent matte strip hugging the typed word, dead-center */
+    #searchTextBox {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      background: rgba(9, 10, 12, 0.84);
+      border: 0;
+      padding: 8px 16px;
+    }
+
+    .search-query-text {
+      display: inline-block;
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: clamp(36px, 6vw, 72px);
+      line-height: 1;
+      letter-spacing: -0.015em;
+      color: var(--search-brown);
+      white-space: pre-wrap;
+      word-break: break-word;
+      text-align: center;
+      text-shadow: none;
+      filter: none;
+    }
+
+    /* =====================================================================
+       LAYER 3 (z-index: 30): Crisp Foreground Nodes Canvas
+       ===================================================================== */
+    #nodesCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      z-index: 30;
+      pointer-events: none;
+    }
+
+    /* =====================================================================
+       LAYER 4 (z-index: 40): Sharp Artcraft DOM Labels (Hover & Search Oval)
+       ===================================================================== */
+    #labelsLayer {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    #searchLabelsContainer {
+      position: absolute;
+      inset: 0;
+      transition: opacity 0.16s ease;
+    }
+    body.card-open #searchLabelsContainer {
+      opacity: 0;
+      pointer-events: none;
+    }
+    body.card-open #searchLabelsContainer .graph-label {
+      pointer-events: none;
+    }
+
+    .graph-label {
+      position: absolute;
+      left: 0;
+      top: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 5px 10px;
+      background: rgba(21, 22, 25, 0.94);
+      border: 1px solid var(--border);
+      font-family: var(--font-display);
+      font-weight: 500;
+      font-size: 12.5px;
+      line-height: 1.15;
+      color: var(--ink);
+      white-space: nowrap;
+      text-align: center;
+      will-change: transform;
+    }
+
+    #hoverLabel {
+      opacity: 0;
+      transition: opacity 0.14s ease;
+    }
+    #hoverLabel.visible {
+      opacity: 1;
+    }
+
+    #searchLabelsContainer .graph-label {
+      pointer-events: auto;
+      cursor: pointer;
+      transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    }
+    #searchLabelsContainer .graph-label:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+      color: var(--ink-bright);
+    }
+    #searchLabelsContainer .graph-label.is-selected {
+      border-color: var(--border-strong);
+      background: var(--surface-hover);
+      color: var(--ink-bright);
+    }
+
+    .lbl-dot {
+      width: 6px;
+      height: 6px;
+      flex: none;
+      background: var(--lbl-color);
+    }
+    .lbl-dot.is-frontier {
+      background: transparent;
+      border: 1px dashed var(--frontier);
+    }
+
+    .lbl-text {
+      display: inline;
+      text-align: center;
+    }
+
+    /* Inline match highlight: color change only, zero spacing or padding */
+    .lbl-hl {
+      color: var(--search-hl);
+      background: transparent;
+      padding: 0;
+      margin: 0;
+    }
+
+    /* =====================================================================
+       LAYER 5 (z-index: 50): Expanded Artcraft Concept Definition Card
+       ===================================================================== */
+    #cardLayer {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.18s ease;
+    }
+    #cardLayer.open {
+      pointer-events: auto;
+      opacity: 1;
+    }
+
+    #cardBackdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(9, 10, 12, 0.62);
+    }
+
+    #conceptCard {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%) translateY(6px);
+      width: min(560px, calc(100vw - 32px));
+      max-height: min(84vh, 720px);
+      background: var(--surface-card);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+      user-select: text;
+    }
+    #cardLayer.open #conceptCard {
+      transform: translate(-50%, -50%) translateY(0);
+    }
+
+    .card-accent {
+      height: 3px;
+      width: 100%;
+      background: var(--nc);
+      flex: none;
+    }
+
+    .card-meta-bar {
+      display: flex;
+      align-items: stretch;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-inset);
+      min-height: 36px;
+      flex: none;
+    }
+
+    .meta-theme-cell {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 14px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .meta-theme-sq {
+      width: 7px;
+      height: 7px;
+      background: var(--nc);
+      flex: none;
+    }
+    .meta-theme-sq.is-frontier {
+      background: transparent;
+      border: 1px dashed var(--frontier);
+    }
+
+    .meta-theme-name {
+      font: 600 11px/1 var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .meta-right-group {
+      display: flex;
+      align-items: stretch;
+      flex: none;
+    }
+
+    .meta-subject-cell {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 12px;
+      border-left: 1px solid var(--border);
+      font: 500 10.5px/1 var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .meta-action-btn {
+      width: 36px;
+      display: grid;
+      place-items: center;
+      border: 0;
+      border-left: 1px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      font: 500 16px/1 var(--font-mono);
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    .meta-action-btn:hover {
+      background: var(--surface-hover);
+      color: var(--ink-bright);
+    }
+
+    .card-scroll {
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
+      overscroll-behavior: contain;
+      flex: 1 1 auto;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+    }
+
+    .card-section {
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--border-soft);
+    }
+    .card-section:last-child {
+      border-bottom: 0;
+    }
+
+    .card-title {
+      margin: 0;
+      font: 600 22px/1.2 var(--font-display);
+      letter-spacing: -0.02em;
+      color: var(--ink-bright);
+    }
+
+    .card-aliases {
+      margin-top: 6px;
+      font: 400 11.5px/1.35 var(--font-mono);
+      color: var(--muted);
+    }
+
+    .sec-label {
+      font: 600 10px/1 var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+      margin-bottom: 9px;
+    }
+
+    .card-def {
+      margin: 0;
+      font: 400 14.5px/1.6 var(--font-body);
+      color: var(--ink);
+    }
+
+    .card-facts {
+      margin: 0;
+      padding-left: 18px;
+      display: grid;
+      gap: 6px;
+      font: 400 13.5px/1.5 var(--font-body);
+      color: var(--ink);
+    }
+
+    /* Conflict panel */
+    .conflict-box {
+      background: var(--conflict-bg);
+      border: 1px solid var(--conflict-border);
+      border-left: 3px solid var(--conflict);
+      padding: 12px 14px;
+      display: grid;
+      gap: 8px;
+      font: 400 13px/1.45 var(--font-body);
+    }
+    .conflict-title {
+      font: 600 11px/1 var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--conflict);
+    }
+    .conflict-row b {
+      color: var(--ink-bright);
+      font-weight: 600;
+    }
+    .conflict-src {
+      display: block;
+      margin-top: 2px;
+      font: 400 10.5px/1.3 var(--font-mono);
+      color: var(--muted);
+    }
+    .conflict-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    .art-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-inset);
+      color: var(--ink);
+      padding: 7px 12px;
+      font: 500 11.5px/1 var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+    .art-btn:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+    }
+    .art-btn.primary {
+      background: var(--conflict);
+      border-color: var(--conflict);
+      color: #121214;
+      font-weight: 600;
+    }
+    .art-btn.primary:hover {
+      filter: brightness(1.08);
+    }
+
+    /* Excalidraw & Local Image Preview Frame */
+    .media-frame {
+      border: 1px solid var(--border);
+      background: var(--surface-inset);
+    }
+    .media-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--border-soft);
+      font: 500 10.5px/1.2 var(--font-mono);
+      color: var(--muted);
+    }
+    .media-svg-wrap {
+      padding: 12px;
+      display: grid;
+      place-items: center;
+    }
+    .media-svg-wrap svg,
+    .media-svg-wrap img {
+      width: 100%;
+      max-height: 220px;
+      height: auto;
+      object-fit: contain;
+      display: block;
+    }
+
+    /* Full-cell clickable connections */
+    .conn-list {
+      display: grid;
+      gap: 0;
+      border: 1px solid var(--border);
+    }
+    .conn-cell {
+      width: 100%;
+      display: grid;
+      gap: 4px;
+      padding: 10px 12px;
+      border: 0;
+      border-bottom: 1px solid var(--border-soft);
+      background: var(--surface-inset);
+      text-align: left;
+      transition: background 0.14s ease;
+    }
+    .conn-cell:last-child {
+      border-bottom: 0;
+    }
+    .conn-cell:hover {
+      background: var(--surface-hover);
+    }
+    .conn-cell-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .conn-cell-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font: 500 13.5px/1.25 var(--font-display);
+      color: var(--ink-bright);
+    }
+    .conn-cell-dot {
+      width: 7px;
+      height: 7px;
+      flex: none;
+    }
+    .conn-cell-dot.is-frontier {
+      background: transparent !important;
+      border: 1px dashed var(--frontier);
+    }
+    .conn-cell-arrow {
+      font: 400 12px/1 var(--font-mono);
+      color: var(--muted);
+      transition: transform 0.14s ease, color 0.14s ease;
+    }
+    .conn-cell:hover .conn-cell-arrow {
+      transform: translateX(2px);
+      color: var(--ink-bright);
+    }
+    .conn-cell-why {
+      font: 400 12px/1.4 var(--font-body);
+      color: var(--muted);
+      padding-left: 15px;
+    }
+
+    .conflict-tag {
+      font: 600 9.5px/1 var(--font-mono);
+      padding: 2px 5px;
+      border: 1px solid var(--conflict-border);
+      background: var(--conflict-bg);
+      color: var(--conflict);
+      letter-spacing: 0.05em;
+    }
+
+    .card-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 14px;
+      border-top: 1px solid var(--border);
+      background: var(--surface-inset);
+      font: 400 10.5px/1.3 var(--font-mono);
+      color: var(--muted);
+      flex: none;
+    }
+    .card-footer .path {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .ro-badge {
+      flex: none;
+      padding: 3px 6px;
+      border: 1px solid var(--border);
+      font: 600 9.5px/1 var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    /* =====================================================================
+       LAYER 6 (z-index: 60): Drop Zone & Hidden Folder Modal (Ctrl+O)
+       ===================================================================== */
+    #dropOverlay {
+      position: fixed;
+      inset: 14px;
+      z-index: 70;
+      pointer-events: none;
+      display: grid;
+      place-items: center;
+      background: rgba(15, 16, 19, 0.86);
+      border: 1px dashed var(--search-brown);
+      opacity: 0;
+      transition: opacity 0.14s ease;
+    }
+    #dropOverlay.visible {
+      opacity: 1;
+    }
+    .drop-label {
+      font: 600 13px/1.4 var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--ink-bright);
+      text-align: center;
+      padding: 14px 22px;
+      background: var(--surface-card);
+      border: 1px solid var(--border);
+    }
+
+    #folderModalLayer {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.16s ease;
+    }
+    #folderModalLayer.open {
+      pointer-events: auto;
+      opacity: 1;
+    }
+    #folderModalBackdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(9, 10, 12, 0.68);
+    }
+    #folderModal {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: min(520px, calc(100vw - 32px));
+      background: var(--surface-card);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      user-select: text;
+    }
+    .modal-body {
+      padding: 16px 18px;
+      display: grid;
+      gap: 14px;
+    }
+    .modal-desc {
+      margin: 0;
+      font: 400 13px/1.55 var(--font-body);
+      color: var(--ink);
+    }
+    .modal-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .modal-code {
+      margin: 0;
+      padding: 10px 12px;
+      background: var(--surface-inset);
+      border: 1px solid var(--border-soft);
+      font: 400 11px/1.55 var(--font-mono);
+      color: var(--muted);
+      white-space: pre-wrap;
+      overflow-x: auto;
+    }
+    .modal-status {
+      font: 500 11px/1.4 var(--font-mono);
+      color: var(--search-hl);
+      min-height: 16px;
+    }
+
+    /* =====================================================================
+       LAYER 4.5 (z-index: 45): Mobile Bottom Search Dock & Bottom-Up Results
+       ===================================================================== */
+    #mobileSearchLayer {
+      display: none;
+      position: fixed;
+      left: 0;
+      right: 0;
+      top: var(--vv-top);
+      height: var(--vv-height);
+      z-index: 45;
+      pointer-events: none;
+      flex-direction: column;
+      justify-content: flex-end;
+    }
+
+    body.mobile-mode #mobileSearchLayer {
+      display: flex;
+    }
+
+    #mobileSearchBackdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(11, 12, 15, 0.88);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease;
+    }
+
+    body.mobile-mode.search-active:not(.card-open) #mobileSearchBackdrop {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    #mobileSearchSheet {
+      position: relative;
+      z-index: 2;
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(10px);
+      transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    body.mobile-mode.search-active:not(.card-open) #mobileSearchSheet {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateY(0);
+    }
+
+    #mobileSearchHeader {
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
+      background: rgba(21, 22, 25, 0.94);
+      border-bottom: 1px solid var(--border-soft);
+      font: 500 10.5px/1.2 var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+    }
+
+    .m-header-dismiss {
+      border: 1px solid var(--border);
+      background: var(--surface-inset);
+      color: var(--ink);
+      padding: 6px 10px;
+      font: 500 10px/1 var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    #mobileSearchList {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
+      overscroll-behavior: contain;
+      padding: 10px 12px 8px;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+    }
+
+    /* Inner wrapper anchors short lists directly above the search bar (thumb-first) */
+    .m-res-list-inner {
+      min-height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      gap: 6px;
+    }
+
+    .m-res-item {
+      width: 100%;
+      min-height: 54px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      background: var(--surface-card);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--item-color, var(--border));
+      text-align: left;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+
+    .m-res-item:active {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+    }
+
+    .m-res-item.is-top-hit {
+      background: #201e1c;
+      border-color: rgba(181, 136, 94, 0.45);
+      border-left-color: var(--search-hl);
+    }
+
+    .m-res-main {
+      min-width: 0;
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .m-res-title {
+      font: 500 14.5px/1.25 var(--font-display);
+      color: var(--ink-bright);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .m-res-sub {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font: 400 11px/1.3 var(--font-mono);
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .m-res-dot {
+      width: 6px;
+      height: 6px;
+      flex: none;
+      background: var(--item-color);
+    }
+    .m-res-dot.is-frontier {
+      background: transparent;
+      border: 1px dashed var(--frontier);
+    }
+
+    .m-res-empty {
+      padding: 18px 14px;
+      background: var(--surface-card);
+      border: 1px solid var(--border);
+      font: 400 13px/1.5 var(--font-body);
+      color: var(--muted);
+      text-align: center;
+    }
+
+    #mobileSearchDock {
+      position: relative;
+      z-index: 3;
+      flex: none;
+      pointer-events: auto;
+      display: flex;
+      align-items: stretch;
+      gap: 0;
+      background: rgba(21, 22, 25, 0.96);
+      border-top: 1px solid var(--border);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    body.mobile-mode.card-open #mobileSearchDock {
+      pointer-events: none;
+      opacity: 0;
+    }
+
+    .m-dock-btn {
+      flex: none;
+      width: 48px;
+      min-height: 50px;
+      display: grid;
+      place-items: center;
+      border: 0;
+      border-right: 1px solid var(--border-soft);
+      background: transparent;
+      color: var(--muted);
+      padding: 0;
+    }
+    .m-dock-btn.is-right {
+      border-right: 0;
+      border-left: 1px solid var(--border-soft);
+      font: 500 18px/1 var(--font-mono);
+    }
+    .m-dock-btn:active {
+      background: var(--surface-hover);
+      color: var(--ink-bright);
+    }
+
+    #mobileSearchInput {
+      flex: 1 1 auto;
+      min-width: 0;
+      min-height: 50px;
+      border: 0;
+      background: transparent;
+      color: var(--ink-bright);
+      padding: 12px 14px;
+      /* 16px prevents iOS Safari auto-zoom when focusing the input */
+      font: 500 16px/1.25 var(--font-display);
+      outline: none;
+      -webkit-appearance: none;
+      appearance: none;
+      user-select: text;
+    }
+    #mobileSearchInput::placeholder {
+      color: var(--muted);
+      font-weight: 400;
+    }
+    #mobileSearchInput::-webkit-search-cancel-button {
+      -webkit-appearance: none;
+      appearance: none;
+    }
+
+    @media (max-width: 820px), (hover: none) and (pointer: coarse) {
+      #conceptCard {
+        width: calc(100vw - 20px);
+        max-height: calc(var(--vv-height) - 24px);
+      }
+      .meta-action-btn {
+        width: 44px;
+      }
+      .conn-cell {
+        padding: 12px 14px;
+      }
+      #folderModal {
+        width: calc(100vw - 20px);
+        max-height: calc(var(--vv-height) - 24px);
+        overflow-y: auto;
+        touch-action: pan-y;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- LAYER 1: Edges & Dimmed Non-Matching Dots -->
+  <canvas id="edgesCanvas" aria-label="Interaktivní myšlenková mapa pojmů"></canvas>
+
+  <!-- LAYER 2: Ambient Type-to-Search Overlay (Above Edges, Below Lit Nodes) -->
+  <div id="searchOverlay" aria-live="polite">
+    <div class="search-center-wrap">
+      <div id="searchTextBox"></div>
+    </div>
+  </div>
+
+  <!-- LAYER 3: Foreground Crisp Nodes -->
+  <canvas id="nodesCanvas" aria-hidden="true"></canvas>
+
+  <!-- LAYER 4: Sharp Artcraft DOM Labels -->
+  <div id="labelsLayer">
+    <div id="hoverLabel" class="graph-label" aria-hidden="true"></div>
+    <div id="searchLabelsContainer"></div>
+  </div>
+
+  <!-- LAYER 4.5: Mobile Bottom Search Dock & Bottom-Up Ranked Results -->
+  <div id="mobileSearchLayer" aria-label="Mobilní vyhledávání pojmů">
+    <div id="mobileSearchBackdrop"></div>
+    <div id="mobileSearchSheet" aria-live="polite">
+      <div id="mobileSearchHeader">
+        <span id="mobileSearchMeta">Nejvyšší shoda dole</span>
+        <button type="button" class="m-header-dismiss" id="btnMobileDismissSearch">Zavřít</button>
+      </div>
+      <div id="mobileSearchList">
+        <div class="m-res-list-inner" id="mobileSearchListInner"></div>
+      </div>
+    </div>
+    <div id="mobileSearchDock">
+      <input
+        id="mobileSearchInput"
+        type="search"
+        inputmode="search"
+        enterkeyhint="search"
+        autocomplete="off"
+        autocorrect="off"
+        autocapitalize="off"
+        spellcheck="false"
+        placeholder="Hledat pojem v mapě..."
+        aria-label="Hledat pojem v mapě"
+      >
+      <button type="button" class="m-dock-btn is-right" id="btnMobileClearSearch" title="Vymazat hledání" aria-label="Vymazat hledání" style="display:none">×</button>
+    </div>
+  </div>
+
+  <!-- LAYER 5: Expanded Concept Definition Card -->
+  <div id="cardLayer" aria-hidden="true">
+    <div id="cardBackdrop"></div>
+    <article id="conceptCard" role="dialog" aria-modal="true"></article>
+  </div>
+
+  <!-- LAYER 6: Hidden Folder Input, Drag-Drop Frame & Modal (Ctrl+O) -->
+  <input id="folderFallbackInput" type="file" webkitdirectory directory multiple style="display:none">
+
+  <div id="dropOverlay" aria-hidden="true">
+    <div class="drop-label">Pusť složku pojmů (.md / .json) pro načtení mapy</div>
+  </div>
+
+  <div id="folderModalLayer" aria-hidden="true">
+    <div id="folderModalBackdrop"></div>
+    <section id="folderModal" role="dialog" aria-modal="true" aria-label="Zdrojová složka pojmů">
+      <div class="card-meta-bar">
+        <div class="meta-theme-cell">
+          <span class="meta-theme-sq" style="background: var(--search-brown)"></span>
+          <span class="meta-theme-name" id="folderSourceName">Ukázková sada · Genetika</span>
+        </div>
+        <div class="meta-right-group">
+          <button type="button" class="meta-action-btn" id="btnCloseFolderModal" title="Zavřít (Esc)">×</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">
+          Připoj svou složku s poznámkami (<b>.md</b> ve stylu Obsidianu nebo <b>.json</b>) — stačí ji vybrat níže nebo kdykoli přetáhnout přímo na plátno. Při lokálním spuštění se automaticky kontroluje i složka <code>./pojmy/index.json</code>.
+        </p>
+        <div class="modal-actions">
+          <button type="button" class="art-btn primary" id="btnPickFolder">Vybrat složku pojmů</button>
+          <button type="button" class="art-btn" id="btnReloadFolder" style="display:none">Znovu načíst</button>
+          <button type="button" class="art-btn" id="btnDownloadSample">Stáhnout vzor .md</button>
+          <button type="button" class="art-btn" id="btnResetDemo">Ukázková data</button>
+        </div>
+        <pre class="modal-code">---
+title: DNA-polymeráza
+theme: Replikace DNA
+predmet: [biologie]
+en: DNA polymerase
+---
+Enzym prodlužující řetězec DNA ve směru 5'→3'.
+
+- Hlavní syntézu provádí DNA-polymeráza III
+- Propojení: [[Replikace DNA|hlavní enzym]], [[Primáza]]</pre>
+        <div class="modal-status" id="folderModalStatus"></div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+  (() => {
+    "use strict";
+
+    /* =====================================================================
+       Default Muted Dark-Harmonizing Theme Palette
+       ===================================================================== */
+    const THEME_PALETTE = [
+      "#6282a3", "#4e8a7b", "#a87f52", "#a16070", "#7a8c58",
+      "#846e9e", "#9e6d56", "#4f7d8c", "#6a8569", "#8c7d56"
+    ];
+
+    /* =====================================================================
+       BUILT-IN FALLBACK DEMO DATASET (10 Themes, 86 Concepts)
+       ===================================================================== */
+    const DEMO_THEMES = [
+      { id: "t-info",  label: "Genetická informace a DNA",       color: "#6282a3" },
+      { id: "t-repl",  label: "Replikace DNA",                   color: "#4e8a7b" },
+      { id: "t-trx",   label: "Transkripce",                     color: "#a87f52" },
+      { id: "t-trl",   label: "Translace",                       color: "#a16070" },
+      { id: "t-reg",   label: "Regulace genové exprese",         color: "#7a8c58" },
+      { id: "t-cell",  label: "Buněčný cyklus a dělení",         color: "#846e9e" },
+      { id: "t-mut",   label: "Mutace a opravy DNA",             color: "#9e6d56" },
+      { id: "t-bio",   label: "Molekulární biotechnologie",      color: "#4f7d8c" },
+      { id: "t-hered", label: "Dědičnost a populační genetika",  color: "#6a8569" },
+      { id: "t-epi",   label: "Metabolismus a epigenetika",      color: "#8c7d56" }
+    ];
+
+    const DEMO_CONCEPTS = [
+      // t-info (12)
+      { id: "genetic-information", title: "Genetická informace", en: "genetic information", theme: "t-info", predmet: ["biologie"], def: "Soubor instrukcí pro existenci a vývoj živého organismu uložený jako pořadí nukleotidů v DNA (u RNA virů v RNA).", source: "Škola/Maturita/Biologie/04 - Genetika#Genetická informace" },
+      { id: "dna-functions", title: "Funkce DNA", en: "functions of DNA", theme: "t-info", predmet: ["biologie"], def: "Genotypová (uchování a přenos informace), fenotypová (řízení vlastností přes genovou expresi) a evoluční (adaptace přes mutace a výběr).", source: "Škola/Maturita/Biologie/04 - Genetika#Genetická informace" },
+      { id: "double-helix", title: "Dvoušroubovice (B-DNA)", en: "double helix", aliases: ["B-DNA", "Watson Crick"], theme: "t-info", predmet: ["biologie", "chemie"], def: "Pravotočivá šroubovice se dvěma antiparalelními vlákny; báze jsou uvnitř, cukr-fosfátová kostra vně. Objevena roku 1953 (Watson, Crick z dat Wilkinse a Franklinové).", facts: ["1 otáčka = 3,4 nm = 10 bp", "Vzdálenost sousedních bází = 0,34 nm", "Další formy: A-DNA (dehydratace), Z-DNA (levotočivá)"], media: "dvousroubovice-dna.excalidraw", source: "Škola/Maturita/Biologie/04 - Genetika#Trojrozměrná struktura DNA" },
+      { id: "chargaff", title: "Chargaffovo pravidlo", en: "Chargaff's rule", theme: "t-info", predmet: ["biologie", "chemie"], def: "V dvouvláknové DNA platí rovnost molárního zastoupení A = T a G = C. Neplatí pro jednovláknovou RNA.", facts: ["Příklad: 30 % T → 30 % A, zbylých 40 % tvoří G = C = 20 %"], source: "Škola/Maturita/Biologie/04 - Genetika#Objev dvoušroubovice" },
+      { id: "nucleotide", title: "Nukleotid a nukleosid", en: "nucleotide, nucleoside", theme: "t-info", predmet: ["biologie", "chemie"], def: "Stavební jednotka nukleových kyselin. Báze + cukr tvoří nukleosid; připojením fosfátu vzniká nukleotid.", facts: ["Příklady: adenosin (nukleosid), AMP, dAMP, ATP"], source: "Škola/Maturita/Biologie/04 - Genetika#Nukleotid" },
+      { id: "dna-vs-rna", title: "DNA vs. RNA", en: "DNA vs. RNA", theme: "t-info", predmet: ["biologie", "chemie"], def: "DNA je dvouvláknová, obsahuje deoxyribózu (bez OH na 2' uhlíku) a báze A, T, G, C. RNA je jednovláknová, obsahuje ribózu a místo tyminu má uracil (U).", source: "Škola/Maturita/Biologie/04 - Genetika#DNA vs. RNA" },
+      { id: "phosphodiester", title: "Fosfodiesterová vazba", en: "phosphodiester bond", theme: "t-info", predmet: ["biologie", "chemie"], def: "Kovalentní spojení sousedních nukleotidů v řetězci: fosfát spojuje 5' uhlík jednoho cukru s 3' uhlíkem následujícího přes dvě esterové vazby.", source: "Škola/Maturita/Biologie/04 - Genetika#Fosfodiesterová vazba" },
+      { id: "polarity", title: "Polarita 5' a 3'", en: "strand polarity", theme: "t-info", predmet: ["biologie"], def: "Polynukleotidový řetězec má odlišný 5' a 3' konec. Všechny polymerázy (DNA, RNA i primáza) prodlužují řetězec výhradně ve směru 5'→3'.", source: "Škola/Maturita/Biologie/04 - Genetika#Fosfodiesterová vazba" },
+      { id: "complementarity", title: "Komplementarita bází", en: "base complementarity", theme: "t-info", predmet: ["biologie", "chemie"], def: "Specifické párování větší purinové báze (A, G) s menší pyrimidinovou (T, C; v RNA A s U). Základ replikace, transkripce i párování kodon–antikodon.", source: "Škola/Maturita/Biologie/04 - Genetika#Trojrozměrná struktura DNA" },
+      { id: "hbonds", title: "Vodíkové vazby A–T a G–C", en: "hydrogen bonds", theme: "t-info", predmet: ["biologie", "chemie"], def: "Nekovalentní vazby držící dvě vlákna DNA pohromadě. Pár A–T drží 2 vodíkové vazby, pár G–C drží 3 vodíkové vazby.", facts: ["Jsou výrazně slabší než kovalentní vazby → enzymy mohou vlákna oddělit bez rozpadu kostry"], source: "Škola/Maturita/Biologie/04 - Genetika#Trojrozměrná struktura DNA" },
+      { id: "grooves", title: "Velký a malý žlábek", en: "major and minor groove", theme: "t-info", predmet: ["biologie"], status: "conflict", conflict: { oldText: "Velký žlábek = minor groove, malý žlábek = major groove", oldSource: "Škola/Biologie/04 - Genetika (starší zápisek)", newText: "Velký žlábek = major groove, malý žlábek = minor groove", newSource: "Škola/Maturita/Biologie/Oprava poznámek", suggestion: "Přijmout novější — anglické názvy v původním zdroji byly prohozené." }, def: "Vinutí dvoušroubovice vytváří na povrchu DNA dva různě široké zářezy – velký (major groove) a malý (minor groove).", source: "Škola/Maturita/Biologie/04 - Genetika#Trojrozměrná struktura DNA" },
+      { id: "sequence-function", title: "Sekvence → struktura → funkce", en: "sequence determines function", theme: "t-info", predmet: ["biologie"], def: "Lineární pořadí nukleotidů určuje pořadí aminokyselin v proteinu, to určuje jeho 3D strukturu a ta zajišťuje biologickou funkci.", source: "Škola/Maturita/Biologie/04 - Genetika#Od sekvence k funkci" },
+
+      // t-repl (10)
+      { id: "replication", title: "Replikace DNA", en: "DNA replication", theme: "t-repl", predmet: ["biologie"], def: "Kopírování DNA před buněčným dělením: vlákna se oddělí a každé slouží jako templát pro syntézu komplementárního partnera.", source: "Škola/Maturita/Biologie/04 - Genetika#Replikace DNA" },
+      { id: "semiconservative", title: "Semikonzervativní replikace", en: "semiconservative replication", theme: "t-repl", predmet: ["biologie"], def: "Po skončení replikace obsahuje každá dceřiná dvoušroubovice jedno původní (rodičovské) a jedno nově syntetizované vlákno.", source: "Škola/Maturita/Biologie/04 - Genetika#Semikonzervativní princip" },
+      { id: "ori", title: "ori, bublina a vidlice", en: "origin, replication bubble, fork", aliases: ["replikační vidlice"], theme: "t-repl", predmet: ["biologie"], def: "Replikace začíná v místech ori bohatých na páry A–T, vzniká replikační bublina a dvě protisměrné replikační vidlice tvaru Y.", media: "replikacni-vidlice.excalidraw", source: "Škola/Maturita/Biologie/04 - Genetika#Počátek replikace" },
+      { id: "dna-pol", title: "DNA-polymeráza (I a III)", en: "DNA polymerase", theme: "t-repl", predmet: ["biologie"], def: "Enzym prodlužující řetězec DNA výhradně ve směru 5'→3' od volného 3'-OH konce. Sama neumí začít de novo.", facts: ["DNA-polymeráza III: hlavní syntéza od primeru", "DNA-polymeráza I: odstraní RNA-primer (5'→3' exonukleáza) a doplní DNA", "Substráty: dNTP (odštěpuje se pyrofosfát)"], source: "Škola/Maturita/Biologie/04 - Genetika#Enzymy replikace" },
+      { id: "primase", title: "Primáza a RNA-primer", en: "primase, RNA primer", theme: "t-repl", predmet: ["biologie"], def: "DNA-primáza (DNA-dependentní RNA-polymeráza) syntetizuje krátký RNA-primer s volným 3'-OH koncem, od něhož začne DNA-polymeráza.", facts: ["Pozor: i přes název DNA-primáza je to RNA-polymeráza"], source: "Škola/Maturita/Biologie/04 - Genetika#Primery a primáza" },
+      { id: "leading-lagging", title: "Vedoucí a opožďující se řetězec", en: "leading and lagging strand", theme: "t-repl", predmet: ["biologie"], def: "Kvůli antiparalelním vláknům a směru syntézy 5'→3' vzniká vedoucí řetězec průběžně (1 primer) a opožďující se přerušovaně (primer na každý fragment).", source: "Škola/Maturita/Biologie/04 - Genetika#Vedoucí a opožďující se řetězec" },
+      { id: "okazaki", title: "Okazakiho fragmenty", en: "Okazaki fragments", theme: "t-repl", predmet: ["biologie"], def: "Krátké úseky DNA syntetizované na opožďujícím se řetězci. Syntéza každého končí u primeru předchozího fragmentu.", facts: ["Prokaryota: 1000–2000 nt", "Eukaryota: 100–200 nt"], source: "Škola/Maturita/Biologie/04 - Genetika#Vedoucí a opožďující se řetězec" },
+      { id: "ligase", title: "DNA-ligáza", en: "DNA ligase", theme: "t-repl", predmet: ["biologie"], def: "Enzym, který kovalentně spojí dokončené fragmenty (zacelí jednovláknové zářezy) za spotřeby energie z ATP přes meziprodukt enzym-AMP.", source: "Škola/Maturita/Biologie/04 - Genetika#Odstranění primerů" },
+      { id: "sanger", title: "Sangerovo sekvenování", en: "Sanger sequencing", theme: "t-repl", predmet: ["biologie"], def: "Metoda čtení sekvence DNA pomocí syntézy náhodně zastavované ddNTP; vzniklé fragmenty rozdělí podle délky gelová elektroforéza.", facts: ["1975: vznik metody", "1977: první osekvenovaný genom ΦX174 (5386 bp)", "Frederick Sanger: 2 Nobelovy ceny (1958, 1980)"], source: "Škola/Maturita/Biologie/04 - Genetika#Sangerovo sekvenování" },
+      { id: "ddntp", title: "Dideoxynukleotidy (ddNTP)", en: "dideoxynucleotides", aliases: ["ddGTP", "ddATP"], theme: "t-repl", predmet: ["biologie", "chemie"], def: "Nukleotidy postrádající OH skupinu na 3' uhlíku. Po jejich náhodném zařazení nemá polymeráza na co navázat další nukleotid a řetězec okamžitě končí.", source: "Škola/Maturita/Biologie/04 - Genetika#Sangerovo sekvenování" },
+
+      // t-trx (7)
+      { id: "central-dogma", title: "Centrální dogma", en: "central dogma", theme: "t-trx", predmet: ["biologie"], def: "Základní směr toku genetické informace: DNA → DNA (replikace) a DNA → RNA → protein (exprese). Zvláštní výjimkou je reverzní transkripce.", source: "Škola/Maturita/Biologie/04 - Genetika#Centrální dogma" },
+      { id: "transcription", title: "Transkripce", en: "transcription", theme: "t-trx", predmet: ["biologie"], def: "Přepis úseku jednoho vlákna DNA do mobilnější molekuly RNA ve směru 5'→3'. Nepotřebuje primer, substráty jsou ATP, CTP, UTP, GTP.", source: "Škola/Maturita/Biologie/04 - Genetika#Transkripce" },
+      { id: "rna-pol", title: "RNA-polymeráza", en: "RNA polymerase", theme: "t-trx", predmet: ["biologie"], def: "DNA-dependentní RNA-polymeráza; umí zahájit syntézu bez primeru. U eukaryot existují 3 typy: Pol I (rRNA), Pol II (mRNA), Pol III (tRNA).", source: "Škola/Maturita/Biologie/04 - Genetika#Transkripce u eukaryot" },
+      { id: "promoter", title: "Promotor", en: "promoter", theme: "t-trx", predmet: ["biologie"], status: "conflict", conflict: { oldText: "Bakteriální -35 box má sekvenci CTGTTGACA", oldSource: "Škola/Biologie/04 - Genetika (výpis ze zdroje)", newText: "Obvyklý konsenzus bakteriálního -35 boxu je TTGACA", newSource: "Škola/Maturita/Biologie/Konzultace 2026", suggestion: "Sloučit / přijmout kratší konsenzus TTGACA (původní zápisek zřejmě opsal delší úsek z obrázku)." }, def: "Regulační sekvence DNA určující začátek transkripce a výběr templátového vlákna. U bakterií obsahuje -35 a -10 box (TATAAT); u eukaryot BRE, TATA, Inr, DPE.", source: "Škola/Maturita/Biologie/04 - Genetika#Transkripce u prokaryot" },
+      { id: "sigma", title: "Faktor σ a holoenzym", en: "sigma factor", aliases: ["sigma", "holoenzym"], theme: "t-trx", predmet: ["biologie"], def: "Prokaryotní podjednotka, která s jádrem RNA-polymerázy tvoří holoenzym, vyhledá promotor a po spojení prvních ~10 nt se uvolní.", source: "Škola/Maturita/Biologie/04 - Genetika#Transkripce u prokaryot" },
+      { id: "hnrna", title: "hnRNA a úpravy transkriptu", en: "pre-mRNA, hnRNA", aliases: ["5' čepička", "poly-A konec", "CBC"], theme: "t-trx", predmet: ["biologie"], def: "Primární eukaryotní transkript. Před exportem z jádra projde třemi úpravami: 5' čepička (po 25–30 nt), poly-A ocas (~250 adeninů) a sestřih.", source: "Škola/Maturita/Biologie/04 - Genetika#Úpravy primárního transkriptu" },
+      { id: "splicing", title: "Sestřih a alternativní sestřih", en: "splicing, alternative splicing", aliases: ["exony", "introny"], theme: "t-trx", predmet: ["biologie"], def: "Vystřižení nekódujících intronů a spojení exonů (objeveno 1977). Alternativní sestřih (5 typů) tvoří z jednoho genu různé varianty proteinu (např. faktor VIII, β-globin).", source: "Škola/Maturita/Biologie/04 - Genetika#Sestřih RNA" },
+
+      // t-trl (4)
+      { id: "translation", title: "Translace", en: "translation", theme: "t-trl", predmet: ["biologie"], def: "Překlad informace z mRNA do pořadí aminokyselin v polypeptidu na ribozomu. Probíhá ve třech fázích: iniciace, elongace, terminace.", facts: ["U prokaryot může začít už během transkripce (nemají jádro)", "Potřebuje 40–60 různých tRNA"], source: "Škola/Maturita/Biologie/04 - Genetika#Translace" },
+      { id: "genetic-code", title: "Genetický kód", en: "genetic code", aliases: ["kodon", "antikodon", "posun rámce"], theme: "t-trl", predmet: ["biologie"], def: "Systém 64 tripletů (kodonů): 61 kóduje 20 aminokyselin, 3 jsou stop kodony (UAA, UAG, UGA). Start kodon je AUG (Met).", facts: ["Tripletový, nepřekrývající se, bez interpunkce", "Degenerovaný (redundantní) a téměř univerzální", "Indel 1–2 bp posune čtecí rámec; indel 3 bp ne"], source: "Škola/Maturita/Biologie/04 - Genetika#Genetický kód" },
+      { id: "trna", title: "tRNA a syntetázy", en: "tRNA, aminoacyl-tRNA synthetase", theme: "t-trl", predmet: ["biologie"], def: "Adaptérové molekuly (70–95 nt) ve tvaru trojlístku s antikodonem. Aminoacyl-tRNA syntetázy kovalentně vážou aminokyselinu na jejich 3' konec.", media: "trna-trojlistek.excalidraw", source: "Škola/Maturita/Biologie/04 - Genetika#tRNA" },
+      { id: "ribosome", title: "Ribozom (místa A, P, E)", en: "ribosome A/P/E sites", theme: "t-trl", predmet: ["biologie"], def: "Místo syntézy proteinů. Místo A přijímá aminoacyl-tRNA, místo P drží rostoucí polypeptid a místo E propouští prázdnou tRNA ven.", facts: ["U prokaryot start určuje Shine-Dalgarnova sekvence (~7 nt před AUG)", "Peptidovou vazbu katalyzuje peptidyltransferáza podjednotky 50S", "Elongace: EF-Tu, EF-Ts, EF-G (hydrolýza GTP)"], media: "ribozom-ape.excalidraw", source: "Škola/Maturita/Biologie/04 - Genetika#Ribozom" },
+
+      // t-reg (3)
+      { id: "regulation", title: "Regulace genové exprese", en: "gene regulation", theme: "t-reg", predmet: ["biologie"], def: "Geny se exprimují jen tehdy, když jsou jejich produkty potřeba. Šetří energii a řídí buněčnou diferenciaci i reakce na prostředí.", source: "Škola/Maturita/Biologie/04 - Genetika#Regulace genové exprese" },
+      { id: "housekeeping", title: "Provozní geny", en: "housekeeping genes", theme: "t-reg", predmet: ["biologie"], def: "Geny využívané trvale ve všech buňkách bez ohledu na vnější podmínky.", source: "Škola/Maturita/Biologie/04 - Genetika#Regulace genové exprese" },
+      { id: "induction-repression", title: "Indukce a represe", en: "induction, repression", theme: "t-reg", predmet: ["biologie"], def: "Indukce zapíná expresi genu, represe ji vypíná. Umožňuje reakci na změny okolí i opravu DNA či eliminaci infekce.", source: "Škola/Maturita/Biologie/04 - Genetika#Regulace genové exprese" },
+
+      // t-cell (10) — Buněčný cyklus a dělení
+      { id: "cell-cycle", title: "Buněčný cyklus", en: "cell cycle", aliases: ["interfáze", "G1", "S fáze", "G2"], theme: "t-cell", predmet: ["biologie"], def: "Sled fází života buňky od vzniku po dělení: interfáze (G1, S — replikace DNA, G2) a M-fáze (jaderné a buněčné dělení).", facts: ["G0 fáze: buňky se přestaly dělit (např. neurony)", "V S-fázi se zdvojnásobí obsah DNA ze 2c na 4c"], source: "Škola/Maturita/Biologie/03 - Buněčný cyklus" },
+      { id: "mitosis", title: "Mitóza", en: "mitosis", aliases: ["profáze", "metafáze", "anafáze", "telofáze"], theme: "t-cell", predmet: ["biologie"], def: "Nepřímé buněčné dělení zajišťující vznik dvou geneticky shodných dceřiných buněk se stejným počtem chromozomů (2n → 2n).", facts: ["Fáze: profáze, metafáze, anafáze, telofáze + cytokineze"], source: "Škola/Maturita/Biologie/03 - Buněčný cyklus#Mitóza" },
+      { id: "meiosis", title: "Meióza", en: "meiosis", aliases: ["redukční dělení", "gamety"], theme: "t-cell", predmet: ["biologie"], def: "Redukční dělení při tvorbě pohlavních buněk (gamet), kdy ze 2n buňky vznikají 4 geneticky rozdílné haploidní buňky (n).", facts: ["Dvě dělení za sebou: heterotypické (redukční) a homeotypické (ekvační)"], source: "Škola/Maturita/Biologie/03 - Buněčný cyklus#Meióza" },
+      { id: "crossing-over", title: "Crossing-over", en: "crossing-over", aliases: ["rekombinace", "chiazma"], theme: "t-cell", predmet: ["biologie"], def: "Výměna odpovídajících úseků nesesterských chromatid homologních chromozomů v profázi I meiózy. Zvyšuje genetickou variabilitu.", source: "Škola/Maturita/Biologie/03 - Buněčný cyklus#Meióza" },
+      { id: "chromatin", title: "Chromatin a nukleozom", en: "chromatin, nucleosome", aliases: ["histony", "euchromatin", "heterochromatin"], theme: "t-cell", predmet: ["biologie"], def: "Komplex DNA a bílkovin histonů v jádře eukaryot. Základní balicí jednotkou je nukleozom (oktamer histonů + ~147 bp DNA).", facts: ["Euchromatin: rozvolněný, transkripčně aktivní", "Heterochromatin: kondenzovaný, většinou neaktivní"], source: "Škola/Maturita/Biologie/03 - Buněčný cyklus#Chromatin" },
+      { id: "chromosome", title: "Chromozom a karyotyp", en: "chromosome, karyotype", aliases: ["autozomy", "gonozomy"], theme: "t-cell", predmet: ["biologie"], def: "Vysoce kondenzovaná molekula DNA viditelná při dělení. Karyotyp je kompletní soubor chromozomů druhu (člověk: 46 = 22 párů autozomů + XX/XY).", source: "Škola/Maturita/Biologie/03 - Buněčný cyklus#Chromozomy" },
+      { id: "telomere", title: "Telomery a telomeráza", en: "telomeres, telomerase", theme: "t-cell", predmet: ["biologie"], def: "Opakující se ochranné sekvence na koncích eukaryotních chromozomů (TTAGGG), které brání ztrátě genů při replikaci. Telomeráza je prodlužuje v zárodečných a kmenových buňkách.", source: "Škola/Maturita/Biologie/03 - Buněčný cyklus#Telomery" },
+      { id: "centromere", title: "Centromera a kinetochor", en: "centromere, kinetochore", aliases: ["dělicí vřeténko"], theme: "t-cell", predmet: ["biologie"], def: "Zúžené místo chromozomu spojující sesterské chromatidy. Na kinetochor se v metafázi upínají mikrotubuly dělicího vřeténka.", source: "Škola/Maturita/Biologie/03 - Buněčný cyklus#Stavba chromozomu" },
+      { id: "checkpoints", title: "Kontrolní body a cykliny", en: "cell cycle checkpoints, CDK", aliases: ["cyklin", "CDK"], theme: "t-cell", predmet: ["biologie"], def: "Regulační uzly (G1/S, G2/M, M) hlídající integritu DNA a správné připojení chromozomů. Řízeny komplexy cyklinů a kináz CDK.", source: "Škola/Maturita/Biologie/03 - Buněčný cyklus#Regulace" },
+      { id: "apoptosis", title: "Apoptóza", en: "apoptosis", aliases: ["programovaná buněčná smrt"], theme: "t-cell", predmet: ["biologie"], def: "Řízená, čistá buněčná sebevražda bez zánětu okolí. Odstraňuje poškozené, infikované či nepotřebné buňky během vývoje.", source: "Škola/Maturita/Biologie/03 - Buněčný cyklus#Apoptóza" },
+
+      // t-mut (10) — Mutace a opravy DNA
+      { id: "point-mutation", title: "Bodové mutace", en: "point mutations", aliases: ["substituce", "missense", "nonsense"], theme: "t-mut", predmet: ["biologie"], def: "Změna jednoho páru bází v DNA. Může být tichá (stejná AK), missense (jiná AK) nebo nonsense (předčasný stop kodon).", source: "Škola/Maturita/Biologie/05 - Mutace#Bodové mutace" },
+      { id: "frameshift", title: "Posun čtecího rámce", en: "frameshift mutation", aliases: ["indel", "inzerce", "delece"], theme: "t-mut", predmet: ["biologie"], def: "Vložení (inzerce) či ztráta (delece) počtu bází nedělitelného třemi změní všechny následující triplety a většinou vede k nefunkčnímu proteinu.", source: "Škola/Maturita/Biologie/05 - Mutace#Frameshift" },
+      { id: "chromosomal-aberration", title: "Chromozomové aberace", en: "chromosomal aberrations", aliases: ["translokace", "inverze", "duplikace"], theme: "t-mut", predmet: ["biologie"], def: "Strukturní přestavby větších úseků chromozomů: delece, duplikace, inverze a translokace (např. Filadelfský chromozom).", source: "Škola/Maturita/Biologie/05 - Mutace#Aberace" },
+      { id: "polyploidy", title: "Polyploidie a aneuploidie", en: "polyploidy, aneuploidy", aliases: ["trizomie", "Downův syndrom"], theme: "t-mut", predmet: ["biologie"], def: "Genomové mutace měnící počet chromozomů. Polyploidie násobí celé sady (3n, 4n — běžná u rostlin), aneuploidie mění počet jednotlivých chromozomů (trizomie 21).", source: "Škola/Maturita/Biologie/05 - Mutace#Genomové mutace" },
+      { id: "mutagens", title: "Mutageny", en: "mutagens", aliases: ["UV záření", "karcinogeny"], theme: "t-mut", predmet: ["biologie", "chemie"], def: "Fyzikální (UV, ionizující záření), chemické (deaminační činidla, interkalátory) a biologické (viry, transpozony) faktory zvyšující frekvenci mutací.", source: "Škola/Maturita/Biologie/05 - Mutace#Mutageny" },
+      { id: "dna-repair", title: "Opravné mechanismy DNA", en: "DNA repair mechanisms", theme: "t-mut", predmet: ["biologie"], def: "Soubor enzymatických drah neustále opravujících chyby replikace i poškození zářením či volnými radikály, čímž udržují stabilitu genomu.", source: "Škola/Maturita/Biologie/05 - Mutace#Opravy DNA" },
+      { id: "mismatch-repair", title: "Mismatch repair", en: "mismatch repair", aliases: ["MMR", "korektura"], theme: "t-mut", predmet: ["biologie"], def: "Poreplikační oprava nesprávně spárovaných bází, které unikly korektorské aktivitě DNA-polymerázy. Rozpoznává nově syntetizované vlákno.", source: "Škola/Maturita/Biologie/05 - Mutace#Opravy DNA" },
+      { id: "excision-repair", title: "Excisní oprava (BER a NER)", en: "base & nucleotide excision repair", aliases: ["BER", "NER", "thyminové dimery"], theme: "t-mut", predmet: ["biologie"], def: "BER vystřihuje jednotlivé poškozené báze, NER odstraňuje delší poškozené úseky (např. thyminové dimery po UV záření) a mezeru doplní polymeráza s ligázou.", source: "Škola/Maturita/Biologie/05 - Mutace#Opravy DNA" },
+      { id: "oncogenes", title: "Onkogeny a tumor supresory", en: "oncogenes, tumor suppressors", aliases: ["protoonkogeny", "rakovina"], theme: "t-mut", predmet: ["biologie"], def: "Protoonkogeny stimulují dělení (jejich mutace = plyn na podlaze); tumor supresory dělení brzdí (ztráta funkce obou alel = selhání brzd).", source: "Škola/Maturita/Biologie/05 - Mutace#Nádorová biologie" },
+      { id: "p53", title: "Protein p53", en: "p53 tumor suppressor", aliases: ["strážce genomu"], theme: "t-mut", predmet: ["biologie"], def: "Transkripční faktor přezdívaný „strážce genomu“. Při poškození DNA zastaví buněčný cyklus v G1 pro opravu, nebo spustí apoptózu.", source: "Škola/Maturita/Biologie/05 - Mutace#p53" },
+
+      // t-bio (10) — Molekulární biotechnologie
+      { id: "pcr", title: "PCR (polymerázová řetězová reakce)", en: "polymerase chain reaction", aliases: ["Taq polymeráza", "denaturace"], theme: "t-bio", predmet: ["biologie", "chemie"], def: "In vitro namnožení cílového úseku DNA v desítkách tepelných cyklů (denaturace ~95 °C, annealing primerů, elongace termostabilní Taq polymerázou).", facts: ["Za 30 cyklů vznikne přes miliarda kopií úseku"], source: "Škola/Maturita/Biologie/06 - Biotechnologie#PCR" },
+      { id: "gel-electrophoresis", title: "Gelová elektroforéza", en: "gel electrophoresis", aliases: ["agarózový gel"], theme: "t-bio", predmet: ["biologie", "chemie"], def: "Dělení fragmentů DNA (záporný náboj fosfátů) v elektrickém poli skrz póry gelu. Kratší fragmenty putují k anodě rychleji než delší.", source: "Škola/Maturita/Biologie/06 - Biotechnologie#Elektroforéza" },
+      { id: "restriction-enzymes", title: "Restrikční endonukleázy", en: "restriction enzymes", aliases: ["restriktázy", "lepivé konce"], theme: "t-bio", predmet: ["biologie"], def: "Bakteriální enzymy štěpící DNA v přesných palindromických sekvencích (4–8 bp). Vytvářejí tupé nebo přečnívající „lepivé“ konce pro klonování.", source: "Škola/Maturita/Biologie/06 - Biotechnologie#Restriktázy" },
+      { id: "plasmid", title: "Plazmid a vektor", en: "plasmid, vector", theme: "t-bio", predmet: ["biologie"], def: "Malá kruhová mimojaderná DNA bakterií nesoucí doplňkové geny (např. rezistenci k antibiotikům). V laboratoři slouží jako nosič (vektor) pro přenos cizích genů.", source: "Škola/Maturita/Biologie/06 - Biotechnologie#Plazmidy" },
+      { id: "recombinant-dna", title: "Rekombinantní DNA", en: "recombinant DNA", aliases: ["inzulin"], theme: "t-bio", predmet: ["biologie"], def: "Molekula DNA složená z úseků různých organismů pomocí restriktáz a DNA-ligázy. Umožňuje např. produkci lidského inzulinu bakteriemi E. coli.", source: "Škola/Maturita/Biologie/06 - Biotechnologie#Rekombinantní DNA" },
+      { id: "crispr", title: "CRISPR-Cas9", en: "CRISPR-Cas9 gene editing", aliases: ["editace genomu", "gRNA"], theme: "t-bio", predmet: ["biologie"], def: "Přesné molekulární nůžky převzaté z bakteriální imunity. Vodící RNA (gRNA) zavede endonukleázu Cas9 přesně na zvolenou sekvenci DNA pro cílený střih a úpravu.", source: "Škola/Maturita/Biologie/06 - Biotechnologie#CRISPR" },
+      { id: "ngs", title: "Sekvenování nové generace (NGS)", en: "next-generation sequencing", aliases: ["Illumina"], theme: "t-bio", predmet: ["biologie"], def: "Masivně paralelní čtení milionů krátkých fragmentů DNA najednou. Zlevnilo přečtení lidského genomu z miliard dolarů pod tisíc dolarů.", source: "Škola/Maturita/Biologie/06 - Biotechnologie#NGS" },
+      { id: "cdna", title: "cDNA a reverzní transkriptáza", en: "cDNA, reverse transcriptase", aliases: ["RT-PCR"], theme: "t-bio", predmet: ["biologie"], def: "Komplementární DNA přepsaná z vyzrálé mRNA enzymem reverzní transkriptázou. Neobsahuje introny, takže ji mohou exprimovat i bakterie.", source: "Škola/Maturita/Biologie/06 - Biotechnologie#cDNA" },
+      { id: "cloning", title: "Klonování genů a organismů", en: "cloning", aliases: ["ovce Dolly"], theme: "t-bio", predmet: ["biologie"], def: "Vytváření geneticky identických kopií úseků DNA (v bakteriích) nebo celých organismů (přenos jádra somatické buňky do bezjaderného vajíčka).", source: "Škola/Maturita/Biologie/06 - Biotechnologie#Klonování" },
+      { id: "gmo", title: "GMO a transgenní organismy", en: "GMO, transgenic organisms", theme: "t-bio", predmet: ["biologie"], def: "Organismy s cíleně upravenou genetickou výbavou (např. Bt-kukuřice, zlatá rýže obohacená o provitamin A nebo modelové myši).", source: "Škola/Maturita/Biologie/06 - Biotechnologie#GMO" },
+
+      // t-hered (10) — Dědičnost a populační genetika
+      { id: "allele", title: "Alela, genotyp a fenotyp", en: "allele, genotype, phenotype", aliases: ["homozygot", "heterozygot", "lokus"], theme: "t-hered", predmet: ["biologie"], def: "Alela je konkrétní forma genu na daném lokusu. Genotyp je soubor alel jedince (AA, Aa, aa), fenotyp jeho projevené znaky v interakci s prostředím.", source: "Škola/Maturita/Biologie/07 - Dědičnost#Základní pojmy" },
+      { id: "mendel-laws", title: "Mendelovy zákony", en: "Mendel's laws of inheritance", aliases: ["uniformita", "segregace", "volná kombinovatelnost"], theme: "t-hered", predmet: ["biologie"], def: "Tři pravidla přenosu znaků: 1. uniformita F1 (hybridů), 2. štěpení alel v F2 (3:1 / 1:2:1), 3. nezávislá kombinovatelnost vloh ležících na různých chromozomech.", source: "Škola/Maturita/Biologie/07 - Dědičnost#Mendel" },
+      { id: "dominance", title: "Dominance a kodominance", en: "dominance, codominance", aliases: ["krevní skupiny AB0", "intermediarita"], theme: "t-hered", predmet: ["biologie"], def: "Vztahy mezi alelami téhož genu: úplná dominance (Aa = AA), neúplná dominance (mezistupeň) a kodominance (obě alely se projeví nezávisle, např. krevní skupina AB).", source: "Škola/Maturita/Biologie/07 - Dědičnost#Interakce alel" },
+      { id: "sex-linkage", title: "Dědičnost vázaná na pohlaví", en: "sex-linked inheritance", aliases: ["hemofilie", "daltonismus", "gonozomální"], theme: "t-hered", predmet: ["biologie"], def: "Přenos genů ležících na pohlavním chromozomu X (hemofilie, barvoslepost). Muži jsou hemizygoti (XY), proto se u nich recesivní alela na X vždy projeví.", source: "Škola/Maturita/Biologie/07 - Dědičnost#Gonozomy" },
+      { id: "gene-linkage", title: "Vazba genů (Morganovy zákony)", en: "genetic linkage, Morgan's laws", aliases: ["centimorgan", "genetická mapa"], theme: "t-hered", predmet: ["biologie"], def: "Geny na stejném chromozomu se dědí společně. Síla vazby klesá se vzdáleností genů, protože mezi nimi častěji proběhne crossing-over.", source: "Škola/Maturita/Biologie/07 - Dědičnost#Morgan" },
+      { id: "polygenic", title: "Polygenní dědičnost", en: "polygenic inheritance", aliases: ["kvantitativní znaky", "dědivost"], theme: "t-hered", predmet: ["biologie"], def: "Znak ovlivněný mnoha geny malého účinku a výrazně i prostředím (výška postavy, barva kůže, krevní tlak). V populaci vykazuje Gaussovu křivku.", source: "Škola/Maturita/Biologie/07 - Dědičnost#Polygenní znaky" },
+      { id: "pedigree", title: "Rodokmenová analýza", en: "pedigree analysis", aliases: ["genealogie", "přenašeč"], theme: "t-hered", predmet: ["biologie"], def: "Sledování výskytu dědičného znaku či choroby napříč generacemi rodiny k určení typu dědičnosti (autozomální/gonozomální, dominantní/recesivní).", source: "Škola/Maturita/Biologie/07 - Dědičnost#Rodokmeny" },
+      { id: "hardy-weinberg", title: "Hardy-Weinbergova rovnováha", en: "Hardy-Weinberg equilibrium", aliases: ["p2+2pq+q2=1", "panmixie"], theme: "t-hered", predmet: ["biologie"], def: "V ideální velké panmiktické populaci bez selekce, mutací a migrace zůstávají četnosti alel (p + q = 1) i genotypů (p² + 2pq + q² = 1) v generacích stálé.", source: "Škola/Maturita/Biologie/07 - Populační genetika#HWR" },
+      { id: "genetic-drift", title: "Genetický drift", en: "genetic drift", aliases: ["efekt hrdla lahve", "efekt zakladatele"], theme: "t-hered", predmet: ["biologie"], def: "Náhodný posun frekvencí alel v malých populacích nesouvisející s výhodností znaku. Silně působí při efektu hrdla lahve nebo efektu zakladatele.", source: "Škola/Maturita/Biologie/07 - Populační genetika#Drift" },
+      { id: "natural-selection", title: "Přírodní výběr", en: "natural selection", aliases: ["selekce", "fitness", "evoluce"], theme: "t-hered", predmet: ["biologie"], def: "Směrovaný evoluční proces upřednostňující jedince s vyšší biologickou zdatností (fitness), kteří zanechají více plodných potomků.", source: "Škola/Maturita/Biologie/07 - Populační genetika#Selekce" },
+
+      // t-epi (10) — Metabolismus a epigenetika
+      { id: "epigenetics", title: "Epigenetika", en: "epigenetics", theme: "t-epi", predmet: ["biologie"], def: "Dědičné změny genové exprese, které nemění samotnou sekvenci bází DNA, ale ovlivňují dostupnost chromatinu pro transkripci.", source: "Škola/Maturita/Biologie/08 - Epigenetika#Úvod" },
+      { id: "dna-methylation", title: "Metylace DNA", en: "DNA methylation", aliases: ["CpG ostrůvky"], theme: "t-epi", predmet: ["biologie", "chemie"], def: "Připojení methylové skupiny (-CH₃) na cytozin v CpG ostrůvcích promotorů. Obvykle trvale umlčuje přepis daného genu (např. imprinting, inaktivace X).", source: "Škola/Maturita/Biologie/08 - Epigenetika#Metylace" },
+      { id: "histone-mod", title: "Modifikace histonů", en: "histone modifications", aliases: ["acetylace", "deacetylace"], theme: "t-epi", predmet: ["biologie", "chemie"], def: "Chemické značky na koncích histonů. Acetylace ruší kladný náboj, rozvolňuje chromatin (euchromatin) a zapíná transkripci.", source: "Škola/Maturita/Biologie/08 - Epigenetika#Histony" },
+      { id: "lac-operon", title: "Lac operon", en: "lac operon", aliases: ["operátor", "represor", "laktóza"], theme: "t-epi", predmet: ["biologie"], def: "Inducibilní bakteriální operon (E. coli) pro rozklad laktózy. Přítomnost allolaktózy inaktivuje represor a spustí transkripci genů lacZ, lacY, lacA.", source: "Škola/Maturita/Biologie/08 - Operony#Lac" },
+      { id: "trp-operon", title: "Trp operon", en: "trp operon", aliases: ["tryptofan", "korepresor"], theme: "t-epi", predmet: ["biologie"], def: "Represibilní bakteriální operon pro syntézu tryptofanu. Nadbytek tryptofanu funguje jako korepresor, aktivuje represor a vypne syntézu.", source: "Škola/Maturita/Biologie/08 - Operony#Trp" },
+      { id: "noncoding-rna", title: "Nekódující RNA (miRNA, siRNA)", en: "non-coding RNA, RNAi", aliases: ["RNA interference", "RISC"], theme: "t-epi", predmet: ["biologie"], def: "Krátké molekuly RNA, které se nepředkládají do proteinu, ale vážou se na cílovou mRNA a blokují její translaci nebo ji navádějí k rozštěpení (RNAi).", source: "Škola/Maturita/Biologie/08 - Epigenetika#ncRNA" },
+      { id: "atp-gtp", title: "ATP a GTP v genetice", en: "ATP and GTP energy", theme: "t-epi", predmet: ["biologie", "chemie"], def: "Energetická platidla buněčných procesů. DNA-ligáza a aminoacyl-tRNA syntetázy spotřebují ATP; elongační faktory translace na ribozomu hydrolyzují GTP.", source: "Škola/Maturita/Biologie/08 - Metabolismus#ATP" },
+      { id: "mitochondrial-dna", title: "Mitochondriální DNA (mtDNA)", en: "mitochondrial DNA", aliases: ["matroklinní dědičnost", "endosymbióza"], theme: "t-epi", predmet: ["biologie"], def: "Kruhová dvouvláknová DNA uvnitř mitochondrií bez histonů. U člověka se dědí výhradně po matce (vajíčkem) a dokládá endosymbiotický původ.", source: "Škola/Maturita/Biologie/08 - Mimojaderná dědičnost" },
+      { id: "retrovirus", title: "Retroviry", en: "retroviruses", aliases: ["HIV", "provirus"], theme: "t-epi", predmet: ["biologie"], def: "RNA viry (např. HIV), které pomocí vlastní reverzní transkriptázy přepisují svou RNA do DNA a začleňují ji integrázou do genomu hostitele.", source: "Škola/Maturita/Biologie/08 - Viry#Retroviry" },
+      { id: "transposons", title: "Transpozony", en: "transposons", aliases: ["skákající geny", "McClintock"], theme: "t-epi", predmet: ["biologie"], def: "Mobilní genetické elementy schopné měnit svou polohu v genomu (kopíruj-vlož nebo vyjmi-vlož). Tvoří významnou část lidské DNA a jsou zdrojem evoluce i mutací.", source: "Škola/Maturita/Biologie/08 - Epigenetika#Transpozony" }
+    ];
+
+    const DEMO_FRONTIER = [
+      { id: "f-evo-devo",      title: "Evo-devo a Hox geny",            why: "Regulace vývoje tělního plánu a evoluční vývojová biologie." },
+      { id: "f-proteomics",    title: "Proteomika a skládání proteinů", why: "3D struktura proteinů, chaperony a posttranslační úpravy." },
+      { id: "f-synthetic-bio", title: "Syntetická biologie",            why: "Návrh umělých genových obvodů a minimálních genomů." },
+      { id: "f-stem-cells",    title: "Kmenové buňky a diferenciace",   why: "Řízení buněčného cyklu, telomeráza a specializace buněk." },
+      { id: "f-cancer-bio",    title: "Onkologie a cílená léčba",       why: "Mutace onkogenů, selhání p53 a terapie nádorů." },
+      { id: "f-phylogenetics", title: "Fylogeneze a speciace",          why: "Vznik nových druhů působením driftu a přírodního výběru." },
+      { id: "f-metabolic-net", title: "Buněčná signalizace",            why: "Přenos signálů z okolí do epigenetické regulace jádra." }
+    ];
+
+    const DEMO_EDGES = [
+      // Original genetics web
+      ["genetic-information", "dna-functions", "definuje 3 role DNA"],
+      ["genetic-information", "sequence-function", "tok od kódu k funkci"],
+      ["chargaff", "complementarity", "A=T, G=C plyne z párování"],
+      ["double-helix", "complementarity", "báze uvnitř drží párováním"],
+      ["double-helix", "hbonds", "stabilita vláken"],
+      ["double-helix", "grooves", "vinutí tvoří dva žlábky"],
+      ["nucleotide", "phosphodiester", "spojuje nukleotidy v řetězci"],
+      ["nucleotide", "dna-vs-rna", "typ cukru (ribóza/deoxyribóza)"],
+      ["phosphodiester", "polarity", "určuje 5' a 3' konec"],
+      ["polarity", "dna-pol", "syntéza běží výhradně 5'→3'"],
+      ["polarity", "leading-lagging", "důvod vzniku 2 typů řetězců"],
+      ["hbonds", "ori", "A–T má jen 2 vazby, snazší rozvolnění"],
+      ["complementarity", "semiconservative", "každé vlákno je templát"],
+      ["complementarity", "transcription", "RNA vzniká podle templátu"],
+      ["complementarity", "genetic-code", "kodon páruje s antikodonem"],
+      ["complementarity", "sanger", "čte se jako komplementární obraz"],
+      ["replication", "semiconservative", "jedno staré + jedno nové vlákno"],
+      ["replication", "ori", "začíná v ori jako bublina"],
+      ["replication", "dna-pol", "hlavní enzym syntézy"],
+      ["replication", "leading-lagging", "asymetrie na vidlici"],
+      ["primase", "dna-pol", "dodává volný 3'-OH primeru"],
+      ["primase", "rna-pol", "primáza je RNA-polymeráza"],
+      ["leading-lagging", "okazaki", "přerušovaná syntéza opožďujícího vlákna"],
+      ["okazaki", "primase", "primer pro každý fragment"],
+      ["okazaki", "ligase", "ligáza fragmenty kovalentně spojí"],
+      ["ddntp", "sanger", "náhodné ukončení syntézy"],
+      ["ddntp", "dna-pol", "bez 3'-OH nejde pokračovat"],
+      ["central-dogma", "replication", "DNA → DNA"],
+      ["central-dogma", "transcription", "DNA → RNA"],
+      ["central-dogma", "translation", "RNA → protein"],
+      ["transcription", "rna-pol", "přepis bez potřeby primeru"],
+      ["transcription", "replication", "srovnání: 1 vlákno, bez primeru"],
+      ["dna-vs-rna", "transcription", "v RNA je U místo T"],
+      ["rna-pol", "sigma", "prokaryota: holoenzym hledá promotor"],
+      ["sigma", "promoter", "navázání a uvolnění po ~10 nt"],
+      ["transcription", "hnrna", "eukaryota: primární transkript"],
+      ["hnrna", "splicing", "odstranění intronů před exportem"],
+      ["hnrna", "translation", "5' čepička pomáhá s iniciací"],
+      ["splicing", "sequence-function", "1 gen → více variant proteinu"],
+      ["translation", "genetic-code", "čte mRNA po tripletech"],
+      ["genetic-code", "trna", "adaptér mezi kodonem a AK"],
+      ["trna", "ribosome", "vstupuje do míst A, P, E"],
+      ["sequence-function", "translation", "stavba proteinu z AK"],
+      ["regulation", "housekeeping", "výjimka: trvale aktivní geny"],
+      ["regulation", "induction-repression", "zapnutí / vypnutí exprese"],
+      ["regulation", "dna-functions", "realizuje fenotypovou funkci"],
+
+      // t-cell intra-island + bridges
+      ["cell-cycle", "mitosis", "M-fáze somatických buněk"],
+      ["cell-cycle", "meiosis", "redukční dělení gamet"],
+      ["cell-cycle", "checkpoints", "hlídají přechod fází"],
+      ["checkpoints", "apoptosis", "neopravitelná buňka se zničí"],
+      ["mitosis", "chromosome", "rozděluje sesterské chromatidy"],
+      ["mitosis", "centromere", "úpon dělicího vřeténka"],
+      ["meiosis", "crossing-over", "výměna úseků v profázi I"],
+      ["chromatin", "chromosome", "kondenzace před dělením"],
+      ["chromosome", "telomere", "ochrana konců chromozomu"],
+      ["chromosome", "centromere", "zúžené místo chromozomu"],
+      ["cell-cycle", "replication", "S-fáze kopíruje DNA"],
+      ["telomere", "leading-lagging", "problém zkracování 5' konce"],
+
+      // t-mut intra-island + bridges
+      ["point-mutation", "frameshift", "dva hlavní typy genových mutací"],
+      ["mutagens", "point-mutation", "vyvolávají substituce bází"],
+      ["mutagens", "excision-repair", "UV tvoří dimery opravované NER"],
+      ["dna-repair", "mismatch-repair", "oprava chyb po replikaci"],
+      ["dna-repair", "excision-repair", "vystřižení poškozených bází/úseků"],
+      ["chromosomal-aberration", "polyploidy", "větší změny chromozomů a genomu"],
+      ["oncogenes", "p53", "p53 je klíčový tumor supresor"],
+      ["p53", "dna-repair", "aktivuje opravy při poškození"],
+      ["p53", "checkpoints", "zastavuje buněčný cyklus v G1"],
+      ["p53", "apoptosis", "spouští smrt poškozené buňky"],
+      ["frameshift", "genetic-code", "indel 1–2 bp rozbije triplety"],
+      ["mismatch-repair", "dna-pol", "navazuje na korekturu polymerázy"],
+      ["excision-repair", "ligase", "ligáza zacelí opravené vlákno"],
+
+      // t-bio intra-island + bridges
+      ["pcr", "gel-electrophoresis", "kontrola délky namnožených produktů"],
+      ["restriction-enzymes", "recombinant-dna", "střih DNA s lepivými konci"],
+      ["plasmid", "recombinant-dna", "vektor pro vložení genu"],
+      ["recombinant-dna", "cloning", "namnožení vloženého genu"],
+      ["recombinant-dna", "gmo", "přenos genu do organismu"],
+      ["crispr", "gmo", "cílená editace genomu"],
+      ["crispr", "dna-repair", "oprava zlomu vloží či vypne gen"],
+      ["ngs", "sanger", "nástupce Sangerova sekvenování"],
+      ["cdna", "pcr", "RT-PCR kvantifikuje mRNA"],
+      ["pcr", "primase", "využívá syntetické primery"],
+      ["gel-electrophoresis", "sanger", "dělí fragmenty podle délky"],
+      ["recombinant-dna", "ligase", "spojení vektoru a inzerovaného genu"],
+      ["cdna", "splicing", "cDNA neobsahuje introny"],
+
+      // t-hered intra-island + bridges
+      ["allele", "mendel-laws", "základní jednotka štěpení"],
+      ["allele", "dominance", "vztah dvou alel na lokusu"],
+      ["allele", "polygenic", "souhra mnoha genů a prostředí"],
+      ["mendel-laws", "gene-linkage", "výjimka: geny na témže chromozomu"],
+      ["mendel-laws", "sex-linkage", "specifika genů na chromozomu X"],
+      ["sex-linkage", "pedigree", "charakteristický přenos z matky na syny"],
+      ["allele", "hardy-weinberg", "četnosti p a q v populaci"],
+      ["hardy-weinberg", "genetic-drift", "porušení rovnováhy náhodou"],
+      ["hardy-weinberg", "natural-selection", "porušení rovnováhy selekcí"],
+      ["genetic-drift", "natural-selection", "dva hlavní motory změny genofondu"],
+      ["gene-linkage", "crossing-over", "crossing-over rozrušuje vazbu"],
+      ["meiosis", "mendel-laws", "segregace homologů v anafázi I"],
+      ["natural-selection", "dna-functions", "evoluční funkce DNA"],
+      ["point-mutation", "allele", "mutace vytvářejí nové alely"],
+
+      // t-epi intra-island + bridges
+      ["epigenetics", "dna-methylation", "umlčení promotorů metylací"],
+      ["epigenetics", "histone-mod", "otevírání/zavírání chromatinu"],
+      ["epigenetics", "noncoding-rna", "posttranskripční regulace RNAi"],
+      ["lac-operon", "trp-operon", "inducibilní vs. represibilní operon"],
+      ["dna-methylation", "promoter", "metylace CpG blokuje vazbu Pol II"],
+      ["dna-methylation", "chromatin", "metylace podporuje kondenzaci chromatinu"],
+      ["histone-mod", "chromatin", "přepíná euchromatin a heterochromatin"],
+      ["lac-operon", "induction-repression", "klasický příklad indukce"],
+      ["trp-operon", "induction-repression", "klasický příklad represe"],
+      ["regulation", "sequence-function", "řídí kdy vznikne funkční protein"],
+      ["noncoding-rna", "translation", "miRNA brzdí překlad mRNA"],
+      ["atp-gtp", "ligase", "ligáza spotřebuje ATP"],
+      ["atp-gtp", "ribosome", "elongace spotřebuje GTP"],
+      ["atp-gtp", "nucleotide", "nukleosidtrifosfáty jsou nosiči energie"],
+      ["mitochondrial-dna", "pedigree", "čistě mateřská dědičnost"],
+      ["retrovirus", "central-dogma", "výjimka: reverzní transkripce RNA → DNA"],
+      ["retrovirus", "cdna", "zdroj enzymu reverzní transkriptázy"],
+      ["transposons", "mutagens", "skoky elementů mohou narušit geny"],
+
+      // Frontier bridges (outer ring linked to their nearest islands)
+      ["regulation", "f-evo-devo", "prostorová exprese během vývoje"],
+      ["sequence-function", "f-proteomics", "skládání a modifikace proteinů"],
+      ["translation", "f-proteomics", "vznikající polypeptid se skládá do 3D struktury"],
+      ["crispr", "f-synthetic-bio", "návrh nových genetických obvodů"],
+      ["cell-cycle", "f-stem-cells", "schopnost neomezeného dělení a diferenciace"],
+      ["telomere", "f-stem-cells", "aktivní telomeráza v kmenových buňkách"],
+      ["oncogenes", "f-cancer-bio", "mutace řídicích genů vedou k nádorům"],
+      ["p53", "f-cancer-bio", "nejčastěji mutovaný gen v lidských nádorech"],
+      ["natural-selection", "f-phylogenetics", "divergentní evoluce a větvení druhů"],
+      ["genetic-drift", "f-phylogenetics", "izolace populací urychluje vznik druhů"],
+      ["epigenetics", "f-metabolic-net", "signály z prostředí mění epigenetické značky"]
+    ];
+
+    /* 4 Excalidraw-Style Inline SVGs (Muted Artcraft Dark Palette) */
+    const MEDIA_SVGS = {
+      "dvousroubovice-dna.excalidraw": `
+        <svg viewBox="0 0 320 140" fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M24 38 C 70 10, 110 10, 156 58 C 202 106, 242 106, 296 76" stroke="var(--t-info)" stroke-width="2.4"/>
+          <path d="M24 96 C 70 124, 110 124, 156 76 C 202 28, 242 28, 296 58" stroke="var(--t-repl)" stroke-width="2.4"/>
+          <line x1="60" y1="24" x2="60" y2="110" stroke="var(--muted)" stroke-width="1.4" stroke-dasharray="3 3"/>
+          <line x1="92" y1="22" x2="92" y2="112" stroke="var(--muted)" stroke-width="1.4"/>
+          <line x1="124" y1="32" x2="124" y2="100" stroke="var(--muted)" stroke-width="1.4"/>
+          <line x1="196" y1="36" x2="196" y2="96" stroke="var(--muted)" stroke-width="1.4"/>
+          <line x1="228" y1="24" x2="228" y2="106" stroke="var(--muted)" stroke-width="1.4" stroke-dasharray="3 3"/>
+          <line x1="260" y1="28" x2="260" y2="100" stroke="var(--muted)" stroke-width="1.4"/>
+          <text x="60" y="130" font-family="JetBrains Mono" font-size="9.5" fill="var(--muted)" text-anchor="middle">A=T (2)</text>
+          <text x="124" y="130" font-family="JetBrains Mono" font-size="9.5" fill="var(--muted)" text-anchor="middle">G≡C (3)</text>
+          <path d="M58 14 H228" stroke="var(--ink)" stroke-width="1"/>
+          <text x="143" y="10" font-family="JetBrains Mono" font-size="9" fill="var(--ink)" text-anchor="middle">1 otáčka = 3,4 nm (10 bp)</text>
+          <text x="10" y="40" font-family="JetBrains Mono" font-size="9" fill="var(--t-info)">5'</text>
+          <text x="10" y="100" font-family="JetBrains Mono" font-size="9" fill="var(--t-repl)">3'</text>
+        </svg>`,
+      "replikacni-vidlice.excalidraw": `
+        <svg viewBox="0 0 320 140" fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M22 68 H120 C 165 68, 175 26, 294 26" stroke="var(--t-info)" stroke-width="2.4"/>
+          <path d="M22 80 H120 C 165 80, 175 118, 294 118" stroke="var(--t-info)" stroke-width="2.4"/>
+          <path d="M168 50 L282 40" stroke="var(--t-repl)" stroke-width="2.2"/>
+          <polygon points="164,51 174,45 174,56" fill="var(--t-repl)"/>
+          <text x="228" y="34" font-family="JetBrains Mono" font-size="9" fill="var(--t-repl)" text-anchor="middle">Vedoucí (5'→3')</text>
+          <path d="M174 96 H208" stroke="var(--t-trx)" stroke-width="2.2"/>
+          <path d="M218 96 H252" stroke="var(--t-trx)" stroke-width="2.2"/>
+          <path d="M262 96 H292" stroke="var(--t-trx)" stroke-width="2.2"/>
+          <text x="234" y="112" font-family="JetBrains Mono" font-size="9" fill="var(--t-trx)" text-anchor="middle">Okazakiho fragmenty</text>
+          <circle cx="132" cy="74" r="10" stroke="var(--muted)" stroke-width="1.4" fill="var(--surface-inset)"/>
+          <text x="132" y="77" font-family="JetBrains Mono" font-size="8" fill="var(--muted)" text-anchor="middle">ori</text>
+          <text x="14" y="64" font-family="JetBrains Mono" font-size="9" fill="var(--t-info)">3'</text>
+          <text x="14" y="88" font-family="JetBrains Mono" font-size="9" fill="var(--t-info)">5'</text>
+        </svg>`,
+      "trna-trojlistek.excalidraw": `
+        <svg viewBox="0 0 320 140" fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M148 16 V48 C 128 48, 118 60, 108 60 C 90 60, 82 48, 82 64 C 82 80, 90 72, 108 72 C 122 72, 130 82, 146 86 V100 C 146 116, 136 124, 160 124 C 184 124, 174 116, 174 100 V86 C 190 82, 198 72, 212 72 C 230 72, 238 80, 238 64 C 238 48, 230 60, 212 60 C 202 60, 192 48, 172 48 V16" stroke="var(--t-trl)" stroke-width="2.2"/>
+          <circle cx="172" cy="14" r="6.5" fill="var(--t-reg)"/>
+          <text x="184" y="18" font-family="JetBrains Mono" font-size="9.5" fill="var(--ink)">3'-konec + AK</text>
+          <text x="122" y="20" font-family="JetBrains Mono" font-size="9" fill="var(--muted)">5'</text>
+          <line x1="149" y1="124" x2="171" y2="124" stroke="var(--t-info)" stroke-width="2.8"/>
+          <text x="160" y="137" font-family="JetBrains Mono" font-size="9.5" fill="var(--t-info)" text-anchor="middle">antikodon</text>
+        </svg>`,
+      "ribozom-ape.excalidraw": `
+        <svg viewBox="0 0 320 140" fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="64" y="20" width="192" height="58" fill="var(--surface-card)" stroke="var(--t-trl)" stroke-width="1.6"/>
+          <rect x="82" y="84" width="156" height="34" fill="var(--surface-card)" stroke="var(--t-trl)" stroke-width="1.6"/>
+          <line x1="20" y1="81" x2="300" y2="81" stroke="var(--t-trx)" stroke-width="2.4"/>
+          <text x="28" y="75" font-family="JetBrains Mono" font-size="9" fill="var(--t-trx)">mRNA 5'→3'</text>
+          <rect x="94" y="34" width="38" height="38" fill="var(--surface-inset)" stroke="var(--border)" stroke-width="1.2"/>
+          <rect x="141" y="34" width="38" height="38" fill="var(--surface-inset)" stroke="var(--t-repl)" stroke-width="1.5"/>
+          <rect x="188" y="34" width="38" height="38" fill="var(--surface-inset)" stroke="var(--t-info)" stroke-width="1.5"/>
+          <text x="113" y="57" font-family="Space Grotesk" font-size="14" font-weight="600" fill="var(--muted)" text-anchor="middle">E</text>
+          <text x="160" y="57" font-family="Space Grotesk" font-size="14" font-weight="600" fill="var(--t-repl)" text-anchor="middle">P</text>
+          <text x="207" y="57" font-family="Space Grotesk" font-size="14" font-weight="600" fill="var(--t-info)" text-anchor="middle">A</text>
+          <text x="160" y="105" font-family="JetBrains Mono" font-size="9" fill="var(--muted)" text-anchor="middle">malá podjednotka (30S / 40S)</text>
+        </svg>`
+    };
+
+    /* =====================================================================
+       Helpers: Diacritic-Insensitive Normalization, Slug, Colors & Highlight
+       ===================================================================== */
+    const normalize = s => String(s || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+
+    const slugify = s => normalize(s)
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "pojem";
+
+    const esc = s => String(s || "").replace(/[&<>"]/g, c => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"
+    }[c]));
+
+    function hexToRgba(hex, alpha) {
+      const clean = String(hex || "#8a8f99").replace("#", "");
+      if (clean.length !== 6) return `rgba(180, 186, 196, ${alpha})`;
+      const r = parseInt(clean.slice(0, 2), 16);
+      const g = parseInt(clean.slice(2, 4), 16);
+      const b = parseInt(clean.slice(4, 6), 16);
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+
+    function highlightInline(text, query) {
+      const q = normalize(query.trim());
+      if (!q) return esc(text);
+
+      let norm = "";
+      const mapIdx = [];
+      for (let i = 0; i < text.length; i++) {
+        const stripped = text[i].normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+        for (let j = 0; j < stripped.length; j++) {
+          norm += stripped[j];
+          mapIdx.push(i);
+        }
+      }
+
+      const startNorm = norm.indexOf(q);
+      if (startNorm === -1) return esc(text);
+
+      const origStart = mapIdx[startNorm];
+      const endMapIdx = Math.min(mapIdx.length - 1, startNorm + q.length - 1);
+      if (origStart === undefined || mapIdx[endMapIdx] === undefined) return esc(text);
+      const origEnd = mapIdx[endMapIdx] + 1;
+
+      return (
+        esc(text.slice(0, origStart)) +
+        `<span class="lbl-hl">${esc(text.slice(origStart, origEnd))}</span>` +
+        esc(text.slice(origEnd))
+      );
+    }
+
+    /* =====================================================================
+       Mutable Graph Data & Application State
+       ===================================================================== */
+    const WORLD_CX = 1200;
+    const WORLD_CY = 850;
+
+    let activeThemes = [];
+    let activeConcepts = [];
+    let themeMap = new Map();
+    let conceptMap = new Map();
+    let nodes = [];
+    let nodeMap = new Map();
+    let links = [];
+    let islandLinks = [];
+    let adj = new Map();
+    let customImages = new Map();
+    let coreRadius = 600;
+    let baseCoreRadius = 600;
+    let coreCx = WORLD_CX;
+    let coreCy = WORLD_CY;
+
+    const state = {
+      cam: { x: 0, y: 0, scale: 0.68 },
+      cameraAnimActive: false,
+      hoveredNode: null,
+      draggedNode: null,
+      openCardId: null,
+      cardHistory: [],
+      searchQuery: "",
+      searchResults: [],
+      searchHits: new Set(),
+      searchSelectedIdx: 0,
+      searchNavActive: false,
+      ovalLabelEls: new Map(),
+      folderHandle: null,
+      folderModalOpen: false,
+      sourceLabel: "Ukázková sada · Genetika",
+      isMobile: false,
+      physicsEnergy: 1.0
+    };
+
+    /* =====================================================================
+       DOM Element Lookups
+       ===================================================================== */
+    const edgesCanvas = document.getElementById("edgesCanvas");
+    const edgesCtx = edgesCanvas.getContext("2d");
+    const nodesCanvas = document.getElementById("nodesCanvas");
+    const nodesCtx = nodesCanvas.getContext("2d");
+
+    const searchTextBox = document.getElementById("searchTextBox");
+    const hoverLabel = document.getElementById("hoverLabel");
+    const searchLabelsContainer = document.getElementById("searchLabelsContainer");
+
+    const mobileSearchBackdrop = document.getElementById("mobileSearchBackdrop");
+    const mobileSearchMeta = document.getElementById("mobileSearchMeta");
+    const mobileSearchList = document.getElementById("mobileSearchList");
+    const mobileSearchListInner = document.getElementById("mobileSearchListInner");
+    const mobileSearchInput = document.getElementById("mobileSearchInput");
+    const btnMobileClearSearch = document.getElementById("btnMobileClearSearch");
+    const btnMobileDismissSearch = document.getElementById("btnMobileDismissSearch");
+
+    const cardLayer = document.getElementById("cardLayer");
+    const cardBackdrop = document.getElementById("cardBackdrop");
+    const conceptCard = document.getElementById("conceptCard");
+
+    const folderFallbackInput = document.getElementById("folderFallbackInput");
+    const dropOverlay = document.getElementById("dropOverlay");
+    const folderModalLayer = document.getElementById("folderModalLayer");
+    const folderModalBackdrop = document.getElementById("folderModalBackdrop");
+    const folderSourceName = document.getElementById("folderSourceName");
+    const folderModalStatus = document.getElementById("folderModalStatus");
+    const btnCloseFolderModal = document.getElementById("btnCloseFolderModal");
+    const btnPickFolder = document.getElementById("btnPickFolder");
+    const btnReloadFolder = document.getElementById("btnReloadFolder");
+    const btnDownloadSample = document.getElementById("btnDownloadSample");
+    const btnResetDemo = document.getElementById("btnResetDemo");
+
+    /* =====================================================================
+       Viewport, Mobile Detection & Physics Wake Helpers
+       ===================================================================== */
+    let vw = window.innerWidth;
+    let vh = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    function detectMobileMode() {
+      const narrow = window.innerWidth <= 820;
+      const coarse = window.matchMedia && window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+      const next = narrow || coarse;
+      if (state.isMobile !== next) {
+        state.isMobile = next;
+        document.body.classList.toggle("mobile-mode", next);
+        if (state.searchQuery) {
+          if (next) {
+            searchLabelsContainer.innerHTML = "";
+            state.ovalLabelEls.clear();
+            nodes.forEach(n => { n.ovalTargetX = null; n.ovalTargetY = null; });
+            renderMobileSearchList();
+          } else {
+            renderSearchWord(state.searchQuery);
+            rebuildSearchLabels();
+            computeOvalTargets();
+          }
+        }
+      } else {
+        document.body.classList.toggle("mobile-mode", next);
+      }
+    }
+
+    /**
+     * Tracks window.visualViewport so the bottom search dock and results sheet
+     * ride cleanly on top of the mobile software keyboard without overflow or gaps.
+     */
+    function syncVisualViewport() {
+      const root = document.documentElement;
+      if (window.visualViewport) {
+        const vv = window.visualViewport;
+        root.style.setProperty("--vv-height", `${Math.round(vv.height)}px`);
+        root.style.setProperty("--vv-top", `${Math.round(vv.offsetTop)}px`);
+      } else {
+        root.style.setProperty("--vv-height", `${window.innerHeight}px`);
+        root.style.setProperty("--vv-top", "0px");
+      }
+      if (state.isMobile && state.searchQuery && !state.openCardId) {
+        requestAnimationFrame(() => {
+          mobileSearchList.scrollTop = mobileSearchList.scrollHeight;
+        });
+      }
+    }
+
+    function wakePhysics(energy = 1.0) {
+      state.physicsEnergy = Math.max(state.physicsEnergy, energy);
+    }
+
+    /* =====================================================================
+       Graph Builder (Accepts Demo Data or Any Loaded Folder Dataset)
+       ===================================================================== */
+    function loadDataset({ themes = [], concepts = [], frontier = [], edges = [], images = new Map(), sourceName = "Vlastní složka" }) {
+      // Revoke old blob URLs cleanly
+      customImages.forEach(url => {
+        if (typeof url === "string" && url.startsWith("blob:")) {
+          try { URL.revokeObjectURL(url); } catch (_) {}
+        }
+      });
+      customImages = images;
+
+      // Reset UI states
+      closeCard({ restoreSearch: false });
+      updateSearchState("");
+      setHoveredNode(null);
+      state.draggedNode = null;
+      state.sourceLabel = sourceName;
+      folderSourceName.textContent = sourceName;
+
+      activeThemes = themes.map((t, idx) => ({
+        ...t,
+        color: t.color || THEME_PALETTE[idx % THEME_PALETTE.length]
+      }));
+      activeConcepts = concepts.map(c => ({ ...c }));
+
+      themeMap = new Map(activeThemes.map(t => [t.id, t]));
+      conceptMap = new Map(activeConcepts.map(c => [c.id, c]));
+      nodes = [];
+      nodeMap = new Map();
+
+      // Count concepts per theme upfront so island radii scale to fit every child cleanly
+      const perThemeTotals = new Map();
+      activeConcepts.forEach(c => {
+        perThemeTotals.set(c.theme, (perThemeTotals.get(c.theme) || 0) + 1);
+      });
+
+      // 1. Create theme hub nodes first
+      const tCount = Math.max(1, activeThemes.length);
+      const initR = Math.min(760, 360 + tCount * 46);
+
+      activeThemes.forEach((t, idx) => {
+        const ang = -Math.PI / 2 + (idx / tCount) * Math.PI * 2;
+        const x = typeof t.x === "number" ? t.x : (tCount === 1 ? WORLD_CX : WORLD_CX + Math.cos(ang) * initR);
+        const y = typeof t.y === "number" ? t.y : (tCount === 1 ? WORLD_CY : WORLD_CY + Math.sin(ang) * initR * 0.88);
+        const childCount = perThemeTotals.get(t.id) || 0;
+        const n = {
+          ...t,
+          x, y,
+          kind: "theme",
+          islandId: t.id,
+          title: t.label || t.title || t.id,
+          childCount,
+          vx: 0, vy: 0,
+          baseScreenX: 0, baseScreenY: 0,
+          screenX: 0, screenY: 0,
+          ovalTargetX: null, ovalTargetY: null, ovalAngle: 0,
+          degree: 0,
+          bridgeIslands: 0,
+          frontierLinked: false,
+          hubMass: 4.5,
+          innerRange: Math.max(115, (childCount * 96) / (2 * Math.PI) + 34)
+        };
+        nodes.push(n);
+        nodeMap.set(n.id, n);
+      });
+
+      // 2. Pre-compute island-to-island affinity from edges so connected islands settle next to each other
+      const conceptThemeLookup = new Map(activeConcepts.map(c => [c.id, c.theme]));
+      const frontierIdSet = new Set(frontier.map(f => f.id));
+      const islandPairWeight = new Map();
+
+      edges.forEach(([aId, bId]) => {
+        const thA = conceptThemeLookup.get(aId) || (themeMap.has(aId) ? aId : null);
+        const thB = conceptThemeLookup.get(bId) || (themeMap.has(bId) ? bId : null);
+        if (thA && thB && thA !== thB) {
+          const key = thA < thB ? `${thA}::${thB}` : `${thB}::${thA}`;
+          islandPairWeight.set(key, (islandPairWeight.get(key) || 0) + 1);
+        }
+        if (thA && frontierIdSet.has(bId)) {
+          const thNode = nodeMap.get(thA);
+          if (thNode) thNode.frontierLinked = true;
+        }
+        if (thB && frontierIdSet.has(aId)) {
+          const thNode = nodeMap.get(thB);
+          if (thNode) thNode.frontierLinked = true;
+        }
+      });
+
+      islandLinks = [];
+      islandPairWeight.forEach((weight, key) => {
+        const [idA, idB] = key.split("::");
+        const a = nodeMap.get(idA);
+        const b = nodeMap.get(idB);
+        if (a && b) islandLinks.push({ a, b, weight });
+      });
+
+      // Macro-settle theme hubs first so logically related islands sit adjacent with generous sea channels
+      const themeNodes = nodes.filter(n => n.kind === "theme");
+      if (themeNodes.length > 2) {
+        for (let iter = 0; iter < 200; iter++) {
+          for (let i = 0; i < themeNodes.length; i++) {
+            const a = themeNodes[i];
+            for (let j = i + 1; j < themeNodes.length; j++) {
+              const b = themeNodes[j];
+              const dx = b.x - a.x;
+              const dy = b.y - a.y;
+              const dist = Math.hypot(dx, dy) || 1;
+              const nx = dx / dist;
+              const ny = dy / dist;
+              const minHubDist = a.innerRange + b.innerRange + 210;
+              let f = 42000 / (dist * dist);
+              if (dist < minHubDist) f += (minHubDist - dist) * 0.11;
+              a.vx -= nx * f; a.vy -= ny * f;
+              b.vx += nx * f; b.vy += ny * f;
+            }
+          }
+          for (let i = 0; i < islandLinks.length; i++) {
+            const { a, b, weight } = islandLinks[i];
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const dist = Math.hypot(dx, dy) || 1;
+            const minHubDist = a.innerRange + b.innerRange + 195;
+            const ideal = Math.max(minHubDist, minHubDist + 95 - Math.min(80, Math.sqrt(weight) * 32));
+            const k = 0.015 * (1 + Math.sqrt(weight) * 0.55);
+            const f = (dist - ideal) * k;
+            const fx = (dx / dist) * f;
+            const fy = (dy / dist) * f;
+            a.vx += fx; a.vy += fy;
+            b.vx -= fx; b.vy -= fy;
+          }
+          for (let i = 0; i < themeNodes.length; i++) {
+            const t = themeNodes[i];
+            const dx = t.x - WORLD_CX;
+            const dy = t.y - WORLD_CY;
+            const dist = Math.hypot(dx, dy) || 1;
+            if (t.frontierLinked && dist < 560) {
+              t.vx += (dx / dist) * 1.4;
+              t.vy += (dy / dist) * 1.4;
+            }
+            t.vx += (WORLD_CX - t.x) * 0.0045;
+            t.vy += (WORLD_CY - t.y) * 0.0045;
+            t.vx *= 0.82;
+            t.vy *= 0.82;
+            t.x += t.vx;
+            t.y += t.vy;
+          }
+        }
+        themeNodes.forEach(t => { t.vx = 0; t.vy = 0; });
+      }
+
+      // 3. Seed concepts evenly around the full 360-degree ring of their settled theme hub
+      const perThemeCounter = new Map();
+
+      activeConcepts.forEach(c => {
+        const thNode = nodeMap.get(c.theme);
+        const thColor = thNode ? thNode.color : THEME_PALETTE[0];
+        const idxInTh = perThemeCounter.get(c.theme) || 0;
+        perThemeCounter.set(c.theme, idxInTh + 1);
+        const totalInTh = Math.max(1, perThemeTotals.get(c.theme) || 1);
+
+        const ang = (idxInTh / totalInTh) * Math.PI * 2 + 0.2;
+        const baseRad = thNode ? thNode.innerRange : 135;
+        const rad = baseRad + (idxInTh % 2) * 26;
+        const cx = thNode ? thNode.x : WORLD_CX;
+        const cy = thNode ? thNode.y : WORLD_CY;
+
+        const n = {
+          ...c,
+          x: typeof c.x === "number" ? c.x : cx + Math.cos(ang) * rad,
+          y: typeof c.y === "number" ? c.y : cy + Math.sin(ang) * rad,
+          kind: "concept",
+          islandId: c.theme,
+          color: thColor,
+          vx: 0, vy: 0,
+          baseScreenX: 0, baseScreenY: 0,
+          screenX: 0, screenY: 0,
+          ovalTargetX: null, ovalTargetY: null, ovalAngle: 0,
+          degree: 0,
+          bridgeIslands: 0,
+          hubMass: 1.0,
+          innerRange: 74
+        };
+        nodes.push(n);
+        nodeMap.set(n.id, n);
+      });
+
+      // 4. Create frontier (potential) nodes — placed initially on the outer perimeter belt
+      frontier.forEach((f, idx) => {
+        const ang = (idx / Math.max(1, frontier.length)) * Math.PI * 2 - Math.PI / 2;
+        const n = {
+          ...f,
+          x: WORLD_CX + Math.cos(ang) * 1250,
+          y: WORLD_CY + Math.sin(ang) * 1250,
+          kind: "frontier",
+          islandId: `frontier-${f.id}`,
+          color: "#6c7078",
+          vx: 0, vy: 0,
+          baseScreenX: 0, baseScreenY: 0,
+          screenX: 0, screenY: 0,
+          ovalTargetX: null, ovalTargetY: null, ovalAngle: 0,
+          degree: 0,
+          bridgeIslands: 0,
+          hubMass: 1.0,
+          innerRange: 72
+        };
+        nodes.push(n);
+        nodeMap.set(n.id, n);
+      });
+
+      // 5. Build adjacency list and deduplicated links
+      adj = new Map();
+      nodes.forEach(n => adj.set(n.id, []));
+      links = [];
+      const seenPair = new Set();
+      const externalIslandsByNode = new Map();
+
+      // Explicit concept/frontier edges
+      edges.forEach(([aId, bId, why]) => {
+        if (!aId || !bId || aId === bId) return;
+        const a = nodeMap.get(aId);
+        const b = nodeMap.get(bId);
+        if (!a || !b) return;
+        const key = aId < bId ? `${aId}::${bId}` : `${bId}::${aId}`;
+        if (seenPair.has(key)) return;
+        seenPair.add(key);
+
+        const isFrontierEdge = a.kind === "frontier" || b.kind === "frontier";
+        const sameIsland = a.islandId === b.islandId;
+        links.push({
+          source: a,
+          target: b,
+          why: why || "",
+          kind: isFrontierEdge ? "frontier" : "rel",
+          sameIsland
+        });
+
+        adj.get(aId).push({ id: bId, why: why || "" });
+        adj.get(bId).push({ id: aId, why: why || "" });
+        a.degree++;
+        b.degree++;
+
+        if (!sameIsland && !isFrontierEdge) {
+          if (!externalIslandsByNode.has(aId)) externalIslandsByNode.set(aId, new Set());
+          if (!externalIslandsByNode.has(bId)) externalIslandsByNode.set(bId, new Set());
+          externalIslandsByNode.get(aId).add(b.islandId);
+          externalIslandsByNode.get(bId).add(a.islandId);
+        }
+      });
+
+      // Structural theme -> concept spokes
+      activeConcepts.forEach(c => {
+        const th = nodeMap.get(c.theme);
+        const cn = nodeMap.get(c.id);
+        if (!th || !cn) return;
+        const key = th.id < cn.id ? `${th.id}::${cn.id}` : `${cn.id}::${th.id}`;
+        if (seenPair.has(key)) return;
+        seenPair.add(key);
+        links.push({
+          source: th,
+          target: cn,
+          why: "",
+          kind: "tree",
+          sameIsland: true
+        });
+        th.degree++;
+        cn.degree++;
+      });
+
+      // Scale radius, gravitational hubMass, bridge weight, and fixed minimum buffer range
+      nodes.forEach(n => {
+        n.bridgeIslands = externalIslandsByNode.get(n.id)?.size || 0;
+        if (n.kind === "theme") {
+          n.radius = Math.min(13.5, 9.6 + Math.sqrt(n.degree) * 0.62);
+          n.hubMass = 5.4 + n.degree * 0.42;
+          const childCount = n.childCount || 0;
+          n.innerRange = Math.max(115, (childCount * 96) / (2 * Math.PI) + 34);
+        } else if (n.kind === "frontier") {
+          n.radius = 7.0;
+          n.hubMass = 1.0;
+          n.innerRange = 72;
+        } else {
+          n.radius = Math.min(9.8, 5.8 + Math.sqrt(n.degree) * 1.05);
+          n.hubMass = 1.0 + Math.pow(n.degree, 0.72) * 0.35;
+          n.innerRange = 74 + Math.min(26, n.degree * 2.2);
+        }
+      });
+
+      // Align each frontier node on the outer ring directly facing its connected island(s)
+      let maxCore = 520;
+      nodes.forEach(n => {
+        if (n.kind !== "frontier") {
+          const d = Math.hypot(n.x - WORLD_CX, n.y - WORLD_CY);
+          if (d > maxCore) maxCore = d;
+        }
+      });
+      coreRadius = maxCore;
+      const startRingR = coreRadius * 1.22;
+
+      nodes.forEach((n, idx) => {
+        if (n.kind !== "frontier") return;
+        const neighbors = adj.get(n.id) || [];
+        if (neighbors.length) {
+          let sx = 0, sy = 0, count = 0;
+          neighbors.forEach(({ id }) => {
+            const nb = nodeMap.get(id);
+            if (!nb) return;
+            const anchor = (nb.kind === "concept" && nodeMap.get(nb.theme)) ? nodeMap.get(nb.theme) : nb;
+            sx += (nb.x * 0.45 + anchor.x * 0.55) - WORLD_CX;
+            sy += (nb.y * 0.45 + anchor.y * 0.55) - WORLD_CY;
+            count++;
+          });
+          const ang = count > 0 ? Math.atan2(sy, sx) : (idx * 1.1);
+          n.x = WORLD_CX + Math.cos(ang) * startRingR;
+          n.y = WORLD_CY + Math.sin(ang) * startRingR;
+        }
+      });
+
+      // Pre-settle islands & outer frontier ring calmly before first paint
+      coreCx = WORLD_CX;
+      coreCy = WORLD_CY;
+      baseCoreRadius = coreRadius;
+      state.physicsEnergy = 1.0;
+      for (let i = 0; i < 240; i++) {
+        stepPhysics(true);
+      }
+      baseCoreRadius = coreRadius;
+      nodes.forEach(n => { n.vx = 0; n.vy = 0; });
+      state.physicsEnergy = 0.25;
+
+      fitCameraToGraph();
+    }
+
+    /* =====================================================================
+       Camera Coordinate Helpers, Bounds & Auto-Centering
+       ===================================================================== */
+    function screenToWorld(sx, sy) {
+      return {
+        x: (sx - state.cam.x) / state.cam.scale,
+        y: (sy - state.cam.y) / state.cam.scale
+      };
+    }
+
+    function getGraphBounds() {
+      if (!nodes.length) {
+        return { minX: WORLD_CX - 400, maxX: WORLD_CX + 400, minY: WORLD_CY - 300, maxY: WORLD_CY + 300, cx: WORLD_CX, cy: WORLD_CY, w: 800, h: 600 };
+      }
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        if (n.x < minX) minX = n.x;
+        if (n.x > maxX) maxX = n.x;
+        if (n.y < minY) minY = n.y;
+        if (n.y > maxY) maxY = n.y;
+      }
+      const w = Math.max(400, maxX - minX);
+      const h = Math.max(300, maxY - minY);
+      return {
+        minX, maxX, minY, maxY,
+        cx: (minX + maxX) / 2,
+        cy: (minY + maxY) / 2,
+        w, h
+      };
+    }
+
+    function fitCameraToGraph() {
+      const b = getGraphBounds();
+      const pad = 220;
+      const usableH = state.isMobile ? Math.max(240, vh - 76) : vh;
+      const scaleX = (vw * 0.88) / (b.w + pad);
+      const scaleY = (usableH * 0.88) / (b.h + pad);
+      state.cam.scale = Math.max(0.16, Math.min(0.95, Math.min(scaleX, scaleY)));
+      state.cam.x = vw / 2 - b.cx * state.cam.scale;
+      state.cam.y = usableH / 2 - b.cy * state.cam.scale;
+
+      nodes.forEach(n => {
+        n.baseScreenX = n.x * state.cam.scale + state.cam.x;
+        n.baseScreenY = n.y * state.cam.scale + state.cam.y;
+        n.screenX = n.baseScreenX;
+        n.screenY = n.baseScreenY;
+      });
+    }
+
+    function panCameraToNode(id) {
+      const n = nodeMap.get(id);
+      if (!n) return;
+      const startX = state.cam.x;
+      const startY = state.cam.y;
+      const startScale = state.cam.scale;
+      const targetScale = Math.max(startScale, 0.72);
+      const usableH = state.isMobile ? Math.max(240, vh - 54) : vh;
+      const targetX = vw / 2 - n.x * targetScale;
+      const targetY = usableH / 2 - n.y * targetScale;
+
+      state.cameraAnimActive = true;
+      const t0 = performance.now();
+      const dur = 360;
+
+      const tick = now => {
+        if (!state.cameraAnimActive) return;
+        const p = Math.min(1, (now - t0) / dur);
+        const ease = 1 - Math.pow(1 - p, 3);
+        state.cam.scale = startScale + (targetScale - startScale) * ease;
+        state.cam.x = startX + (targetX - startX) * ease;
+        state.cam.y = startY + (targetY - startY) * ease;
+        if (p < 1) {
+          requestAnimationFrame(tick);
+        } else {
+          state.cameraAnimActive = false;
+        }
+      };
+      requestAnimationFrame(tick);
+    }
+
+    /**
+     * Keeps the node network gently anchored around screen center when zoomed out,
+     * while still letting users freely pan to inspect edge islands when zoomed in.
+     */
+    function applyCameraCentering() {
+      if (isPanning || isPinching || state.draggedNode || state.cameraAnimActive) return;
+
+      const b = getGraphBounds();
+      const s = state.cam.scale;
+      const graphScreenW = b.w * s;
+      const graphScreenH = b.h * s;
+      const usableH = state.isMobile ? Math.max(240, vh - 54) : vh;
+
+      const idealCamX = vw / 2 - b.cx * s;
+      const idealCamY = usableH / 2 - b.cy * s;
+
+      let targetCamX = state.cam.x;
+      let targetCamY = state.cam.y;
+
+      if (graphScreenW <= vw * 0.92) {
+        targetCamX = idealCamX;
+      } else {
+        const maxPanX = (graphScreenW - vw * 0.35) / 2;
+        targetCamX = Math.max(idealCamX - maxPanX, Math.min(idealCamX + maxPanX, state.cam.x));
+      }
+
+      if (graphScreenH <= usableH * 0.92) {
+        targetCamY = idealCamY;
+      } else {
+        const maxPanY = (graphScreenH - usableH * 0.35) / 2;
+        targetCamY = Math.max(idealCamY - maxPanY, Math.min(idealCamY + maxPanY, state.cam.y));
+      }
+
+      const dx = targetCamX - state.cam.x;
+      const dy = targetCamY - state.cam.y;
+      if (Math.abs(dx) > 0.25) state.cam.x += dx * 0.08;
+      else state.cam.x = targetCamX;
+
+      if (Math.abs(dy) > 0.25) state.cam.y += dy * 0.08;
+      else state.cam.y = targetCamY;
+    }
+
+    function resizeCanvases() {
+      vw = window.innerWidth;
+      vh = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      [edgesCanvas, nodesCanvas].forEach(c => {
+        c.width = Math.round(vw * dpr);
+        c.height = Math.round(vh * dpr);
+        c.style.width = vw + "px";
+        c.style.height = vh + "px";
+      });
+
+      detectMobileMode();
+      syncVisualViewport();
+
+      // Keep graph centered on resize
+      const b = getGraphBounds();
+      const usableH = state.isMobile ? Math.max(240, vh - 54) : vh;
+      state.cam.x = vw / 2 - b.cx * state.cam.scale;
+      state.cam.y = usableH / 2 - b.cy * state.cam.scale;
+
+      if (state.searchQuery && !state.isMobile) computeOvalTargets();
+    }
+
+    /* =====================================================================
+       Island-Forming Force Physics (Balanced Full-Circle Islands + Sleep Mode)
+       ===================================================================== */
+    function stepPhysics(forceRun = false) {
+      const N = nodes.length;
+      if (!N) return;
+      if (!forceRun && !state.draggedNode && state.physicsEnergy < 0.008) return;
+
+      const DAMPING = 0.82;
+      const MAX_SPEED = 22;
+
+      // 0. Measure stable centroid & radius of the core archipelago (immune to dragged outliers)
+      let sumX = 0, sumY = 0, coreCount = 0;
+      for (let i = 0; i < N; i++) {
+        const n = nodes[i];
+        if (n.kind === "frontier" || n === state.draggedNode) continue;
+        sumX += n.x;
+        sumY += n.y;
+        coreCount++;
+      }
+      if (coreCount > 0) {
+        const targetCx = sumX / coreCount;
+        const targetCy = sumY / coreCount;
+        const cLerp = forceRun ? 0.25 : 0.06;
+        coreCx += (targetCx - coreCx) * cLerp;
+        coreCy += (targetCy - coreCy) * cLerp;
+      }
+
+      if (forceRun) {
+        let maxMainDist = 480;
+        for (let i = 0; i < N; i++) {
+          const n = nodes[i];
+          if (n.kind === "frontier") continue;
+          const d = Math.hypot(n.x - coreCx, n.y - coreCy);
+          if (d > maxMainDist) maxMainDist = d;
+        }
+        coreRadius += (Math.min(2200, maxMainDist) - coreRadius) * 0.14;
+      } else if (!state.draggedNode) {
+        // Use 92nd-percentile distance clamped tightly around baseCoreRadius so pulling a node never inflates the ring
+        const dists = [];
+        for (let i = 0; i < N; i++) {
+          const n = nodes[i];
+          if (n.kind === "frontier") continue;
+          dists.push(Math.hypot(n.x - coreCx, n.y - coreCy));
+        }
+        if (dists.length) {
+          dists.sort((a, b) => a - b);
+          const pIdx = Math.min(dists.length - 1, Math.floor(dists.length * 0.92));
+          const clampedTarget = Math.max(
+            baseCoreRadius * 0.94,
+            Math.min(baseCoreRadius * 1.06, Math.max(480, dists[pIdx]))
+          );
+          coreRadius += (clampedTarget - coreRadius) * 0.04;
+        }
+      }
+
+      const stableRefRadius = forceRun ? coreRadius : baseCoreRadius;
+      const frontierMinRadius = coreRadius * 1.17;
+      const frontierTargetRadius = coreRadius * 1.23;
+
+      // 1. Pairwise fixed clearance shell + inter-island separation
+      for (let i = 0; i < N; i++) {
+        const a = nodes[i];
+        for (let j = i + 1; j < N; j++) {
+          const b = nodes[j];
+          let dx = b.x - a.x;
+          let dy = b.y - a.y;
+          let distSq = dx * dx + dy * dy;
+          if (distSq < 16) {
+            dx = (Math.random() - 0.5) * 8;
+            dy = (Math.random() - 0.5) * 8;
+            distSq = dx * dx + dy * dy + 16;
+          }
+
+          const bothThemes = a.kind === "theme" && b.kind === "theme";
+          const bothFrontier = a.kind === "frontier" && b.kind === "frontier";
+          const oneFrontier = (a.kind === "frontier") !== (b.kind === "frontier");
+          const sameIsland = a.islandId === b.islandId;
+          const isParentPair = (a.kind === "theme" && b.theme === a.id) || (b.kind === "theme" && a.theme === b.id);
+
+          const cutoffSq = bothThemes ? 2200000 : (sameIsland ? 420000 : 880000);
+          if (distSq > cutoffSq) continue;
+
+          const dist = Math.sqrt(distSq);
+          const nx = dx / dist;
+          const ny = dy / dist;
+
+          // Generous clearance shells prevent clumping and crescent compression
+          let minRange;
+          if (bothThemes) {
+            minRange = a.innerRange + b.innerRange + 205;
+          } else if (bothFrontier) {
+            minRange = Math.max(220, frontierTargetRadius * 0.26);
+          } else if (oneFrontier) {
+            minRange = Math.max(150, stableRefRadius * 0.16);
+          } else if (isParentPair) {
+            const hub = a.kind === "theme" ? a : b;
+            minRange = hub.innerRange * 0.94;
+          } else if (sameIsland) {
+            // Keeps sibling concepts evenly spaced around the whole hub circumference
+            minRange = Math.max(88, (a.innerRange + b.innerRange) * 0.62);
+          } else {
+            // Distinct islands keep a clean sea channel between their outer concepts
+            minRange = 175;
+          }
+
+          let force = 0;
+          if (dist < minRange) {
+            const wallStiff = bothThemes ? 0.095 : (sameIsland ? 0.18 : (oneFrontier ? 0.12 : 0.11));
+            force += (minRange - dist) * wallStiff;
+          }
+
+          const repConst = bothThemes ? 36000 : (sameIsland ? 4200 : (bothFrontier ? 9500 : 5800));
+          force += repConst / distSq;
+
+          const invSum = 1 / (a.hubMass + b.hubMass);
+          const wA = b.hubMass * invSum;
+          const wB = a.hubMass * invSum;
+
+          if (a !== state.draggedNode) { a.vx -= nx * force * wA; a.vy -= ny * force * wA; }
+          if (b !== state.draggedNode) { b.vx += nx * force * wB; b.vy += ny * force * wB; }
+        }
+      }
+
+      // 2. Macro attraction between connected island hubs (logical neighborhood clustering)
+      for (let i = 0; i < islandLinks.length; i++) {
+        const { a, b, weight } = islandLinks[i];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy) || 0.001;
+        const minHubDist = a.innerRange + b.innerRange + 200;
+        const idealDist = Math.max(minHubDist, minHubDist + 90 - Math.min(75, Math.sqrt(weight) * 30));
+        if (dist <= idealDist) continue;
+
+        const stiffness = 0.009 * (1 + Math.sqrt(weight) * 0.55);
+        const force = (dist - idealDist) * stiffness;
+        const fx = (dx / dist) * force;
+        const fy = (dy / dist) * force;
+
+        const invSum = 1 / (a.hubMass + b.hubMass);
+        const wA = b.hubMass * invSum;
+        const wB = a.hubMass * invSum;
+
+        if (a !== state.draggedNode) { a.vx += fx * wA; a.vy += fy * wA; }
+        if (b !== state.draggedNode) { b.vx -= fx * wB; b.vy -= fy * wB; }
+      }
+
+      // 3. Spring attraction along threads (gentle cross-island pull avoids squashing islands)
+      for (let i = 0; i < links.length; i++) {
+        const l = links[i];
+        const a = l.source;
+        const b = l.target;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy) || 0.001;
+
+        const isDraggedLink = a === state.draggedNode || b === state.draggedNode;
+        const maxDeg = Math.max(a.degree, b.degree);
+        const degPull = 1 + Math.min(1.3, Math.sqrt(maxDeg) * 0.25);
+
+        if (l.kind === "frontier") {
+          if (!isDraggedLink) continue;
+          const force = (dist - 210) * 0.04;
+          const fx = (dx / dist) * force;
+          const fy = (dy / dist) * force;
+          if (a !== state.draggedNode) { a.vx += fx; a.vy += fy; }
+          if (b !== state.draggedNode) { b.vx -= fx; b.vy -= fy; }
+          continue;
+        }
+
+        let targetLen;
+        let stiffness;
+
+        if (l.kind === "tree") {
+          const hub = a.kind === "theme" ? a : b;
+          targetLen = hub.innerRange * 1.08;
+          stiffness = (isDraggedLink ? 0.055 : 0.044) * degPull;
+        } else if (l.sameIsland) {
+          const baseMin = Math.max(92, (a.innerRange + b.innerRange) * 0.65);
+          targetLen = Math.max(baseMin, 138 - Math.min(26, maxDeg * 2.2));
+          stiffness = (isDraggedLink ? 0.048 : 0.017) * degPull;
+        } else {
+          // Cross-island concept bridges stay gentle so islands keep round, readable constellations
+          targetLen = isDraggedLink ? 210 : 320;
+          stiffness = isDraggedLink ? 0.038 : 0.0042;
+        }
+
+        const displacement = dist - targetLen;
+        if (!l.sameIsland && !isDraggedLink && displacement < 0) continue;
+
+        const force = displacement * stiffness;
+        const fx = (dx / dist) * force;
+        const fy = (dy / dist) * force;
+
+        const invSum = 1 / (a.hubMass + b.hubMass);
+        const wA = b === state.draggedNode ? 1.0 : (b.hubMass * invSum);
+        const wB = a === state.draggedNode ? 1.0 : (a.hubMass * invSum);
+
+        if (a !== state.draggedNode) { a.vx += fx * wA; a.vy += fy * wA; }
+        if (b !== state.draggedNode) { b.vx -= fx * wB; b.vy -= fy * wB; }
+      }
+
+      // 4. Outer ring constraint & angular island-tracking for potential (frontier) notes
+      for (let i = 0; i < N; i++) {
+        const n = nodes[i];
+        if (n.kind !== "frontier" || n === state.draggedNode) continue;
+
+        const rx = n.x - coreCx;
+        const ry = n.y - coreCy;
+        const r = Math.hypot(rx, ry) || 1;
+        const urx = rx / r;
+        const ury = ry / r;
+
+        const radialErr = frontierTargetRadius - r;
+        let radialForce = radialErr * 0.055;
+        if (r < frontierMinRadius) {
+          radialForce += (frontierMinRadius - r) * 0.14;
+        }
+        n.vx += urx * radialForce;
+        n.vy += ury * radialForce;
+
+        const neighbors = adj.get(n.id) || [];
+        if (neighbors.length) {
+          let sx = 0, sy = 0, count = 0;
+          for (let k = 0; k < neighbors.length; k++) {
+            const nb = nodeMap.get(neighbors[k].id);
+            if (!nb) continue;
+            const anchor = (nb.kind === "concept" && nodeMap.get(nb.theme)) ? nodeMap.get(nb.theme) : nb;
+            sx += (nb.x * 0.55 + anchor.x * 0.45) - coreCx;
+            sy += (nb.y * 0.55 + anchor.y * 0.45) - coreCy;
+            count++;
+          }
+          if (count > 0) {
+            const targetAng = Math.atan2(sy, sx);
+            const curAng = Math.atan2(ry, rx);
+            let diff = targetAng - curAng;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+
+            const tx = -ury;
+            const ty = urx;
+            const tangForce = diff * Math.min(r, 1100) * 0.022;
+            n.vx += tx * tangForce;
+            n.vy += ty * tangForce;
+          }
+        }
+      }
+
+      // 5. Gentle global gravity keeps the main archipelago centered + track total kinetic energy
+      let maxVel = 0;
+      for (let i = 0; i < N; i++) {
+        const n = nodes[i];
+        if (n === state.draggedNode) continue;
+
+        if (n.kind !== "frontier") {
+          const grav = n.kind === "theme" ? 0.002 : 0.00055;
+          n.vx += (WORLD_CX - n.x) * grav;
+          n.vy += (WORLD_CY - n.y) * grav;
+
+          if (n.kind === "theme" && n.frontierLinked) {
+            const dx = n.x - coreCx;
+            const dy = n.y - coreCy;
+            const d = Math.hypot(dx, dy) || 1;
+            const edgePref = stableRefRadius * 0.58;
+            if (d < edgePref) {
+              n.vx += (dx / d) * (edgePref - d) * 0.003;
+              n.vy += (dy / d) * (edgePref - d) * 0.003;
+            }
+          }
+        }
+
+        n.vx *= DAMPING;
+        n.vy *= DAMPING;
+
+        const speed = Math.hypot(n.vx, n.vy);
+        if (speed > MAX_SPEED) {
+          n.vx = (n.vx / speed) * MAX_SPEED;
+          n.vy = (n.vy / speed) * MAX_SPEED;
+        }
+        if (speed > maxVel) maxVel = speed;
+        n.x += n.vx;
+        n.y += n.vy;
+      }
+
+      if (!forceRun && !state.draggedNode) {
+        if (maxVel < 0.08) {
+          state.physicsEnergy *= 0.88;
+        } else {
+          state.physicsEnergy = Math.min(1, state.physicsEnergy * 0.992);
+        }
+      }
+    }
+
+    /* =====================================================================
+       Drawing Helper for a Single Node Dot (Scale-Aware, Crisp, Zero Clump)
+       ===================================================================== */
+    function getVisualRadius(n, { isHovered = false, isHit = false, unscaled = false } = {}) {
+      let scaleMul = 1.0;
+      if (!unscaled) {
+        const s = state.cam.scale;
+        // Linear scaling below 0.38 keeps relative spacing constant so dots never overlap when zoomed out;
+        // sub-linear cap above 0.38 lets dots grow gently when zooming in without crowding.
+        scaleMul = s <= 0.38
+          ? s / 0.38
+          : Math.min(1.65, 1.0 + Math.pow(s - 0.38, 0.72) * 0.42);
+      }
+      const base = Math.max(2.6, n.radius * scaleMul);
+      const boost = Math.min(1.15, Math.max(0.6, scaleMul));
+      return isHovered ? base + 1.8 * boost : (isHit ? base + 1.3 * boost : base);
+    }
+
+    function drawNodeDot(ctx, n, { isHovered, isHit, isSelectedHit, alpha, unscaled = false }) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+
+      const r = getVisualRadius(n, { isHovered, isHit, unscaled });
+
+      if (isSelectedHit) {
+        ctx.beginPath();
+        ctx.arc(n.screenX, n.screenY, r + 4.5, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+        ctx.lineWidth = 1.15;
+        ctx.stroke();
+      }
+
+      if (n.status === "conflict") {
+        ctx.beginPath();
+        ctx.arc(n.screenX, n.screenY, r + 2.6, 0, Math.PI * 2);
+        ctx.strokeStyle = "#b87a44";
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+      }
+
+      ctx.beginPath();
+      ctx.arc(n.screenX, n.screenY, r, 0, Math.PI * 2);
+
+      if (n.kind === "frontier") {
+        ctx.fillStyle = "#151619";
+        ctx.fill();
+        ctx.setLineDash([2.5, 2.5]);
+        ctx.strokeStyle = (isHovered || isHit) ? "#b8bec8" : n.color;
+        ctx.lineWidth = 1.35;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        ctx.fillStyle = n.color;
+        ctx.fill();
+        if (isHovered || isHit) {
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        }
+      }
+
+      ctx.restore();
+    }
+
+    /* =====================================================================
+       Synchronized Dual-Canvas Render Loop
+       ===================================================================== */
+    function renderFrame() {
+      stepPhysics(false);
+      applyCameraCentering();
+
+      const searching = state.searchQuery.length > 0;
+      const desktopSearching = searching && !state.isMobile;
+      const mobileSearching = searching && state.isMobile;
+      const searchVisible = desktopSearching && !state.openCardId;
+      const LERP = 0.14;
+
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        n.baseScreenX = n.x * state.cam.scale + state.cam.x;
+        n.baseScreenY = n.y * state.cam.scale + state.cam.y;
+
+        if (desktopSearching && state.searchHits.has(n.id) && n.ovalTargetX !== null) {
+          n.screenX += (n.ovalTargetX - n.screenX) * LERP;
+          n.screenY += (n.ovalTargetY - n.screenY) * LERP;
+        } else {
+          const dx = n.baseScreenX - n.screenX;
+          const dy = n.baseScreenY - n.screenY;
+          if (Math.abs(dx) > 0.35 || Math.abs(dy) > 0.35) {
+            n.screenX += dx * 0.22;
+            n.screenY += dy * 0.22;
+          } else {
+            n.screenX = n.baseScreenX;
+            n.screenY = n.baseScreenY;
+          }
+        }
+      }
+
+      edgesCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      edgesCtx.clearRect(0, 0, vw, vh);
+
+      nodesCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      nodesCtx.clearRect(0, 0, vw, vh);
+
+      const activeNode = state.draggedNode || state.hoveredNode;
+
+      // Subtle architectural hairline ring marking the outer potential-notes belt
+      if (!searching && nodes.some(n => n.kind === "frontier")) {
+        const ringCx = coreCx * state.cam.scale + state.cam.x;
+        const ringCy = coreCy * state.cam.scale + state.cam.y;
+        const ringR = coreRadius * 1.23 * state.cam.scale;
+        edgesCtx.save();
+        edgesCtx.beginPath();
+        edgesCtx.setLineDash([3, 7]);
+        edgesCtx.strokeStyle = "rgba(255, 255, 255, 0.055)";
+        edgesCtx.lineWidth = 1;
+        edgesCtx.arc(ringCx, ringCy, ringR, 0, Math.PI * 2);
+        edgesCtx.stroke();
+        edgesCtx.setLineDash([]);
+        edgesCtx.restore();
+      }
+
+      // LAYER 1 (#edgesCanvas): Skip result connections during mobile search to keep it clutter-free
+      if (!mobileSearching) {
+        for (let i = 0; i < links.length; i++) {
+          const l = links[i];
+          const a = l.source;
+          const b = l.target;
+
+          let stroke;
+          let width;
+
+          if (desktopSearching) {
+            const hitA = state.searchHits.has(a.id);
+            const hitB = state.searchHits.has(b.id);
+            if (hitA && hitB) {
+              stroke = "rgba(210, 175, 140, 0.42)";
+              width = 1.4;
+            } else if (hitA || hitB) {
+              stroke = "rgba(210, 216, 224, 0.14)";
+              width = 1.0;
+            } else {
+              stroke = "rgba(210, 216, 224, 0.08)";
+              width = 0.9;
+            }
+          } else {
+            const isConnectedHover = activeNode && (a === activeNode || b === activeNode);
+            if (isConnectedHover) {
+              stroke = hexToRgba(activeNode.color, 0.88);
+              width = 1.85;
+            } else if (l.kind === "rel" && l.sameIsland) {
+              stroke = "rgba(210, 216, 224, 0.32)";
+              width = 1.1;
+            } else if (l.kind === "rel" && !l.sameIsland) {
+              stroke = "rgba(190, 198, 212, 0.12)";
+              width = 0.9;
+            } else if (l.kind === "tree") {
+              stroke = "rgba(210, 216, 224, 0.24)";
+              width = 1.0;
+            } else {
+              stroke = "rgba(180, 186, 196, 0.22)";
+              width = 1.0;
+            }
+          }
+
+          edgesCtx.beginPath();
+          if (l.kind === "frontier") edgesCtx.setLineDash([4, 4]);
+          else edgesCtx.setLineDash([]);
+          edgesCtx.strokeStyle = stroke;
+          edgesCtx.lineWidth = width;
+          edgesCtx.moveTo(a.screenX, a.screenY);
+          edgesCtx.lineTo(b.screenX, b.screenY);
+          edgesCtx.stroke();
+        }
+        edgesCtx.setLineDash([]);
+      }
+
+      // NODES SPLIT ACROSS LAYER 1 (dimmed) AND LAYER 3 (crisp foreground)
+      const selectedId = (searchVisible && state.searchNavActive)
+        ? state.searchResults[state.searchSelectedIdx]?.node.id
+        : null;
+
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        if (desktopSearching) {
+          const isHit = state.searchHits.has(n.id);
+          if (isHit) {
+            drawNodeDot(nodesCtx, n, {
+              isHovered: false,
+              isHit: true,
+              isSelectedHit: n.id === selectedId,
+              alpha: 1.0,
+              unscaled: true
+            });
+          } else {
+            drawNodeDot(edgesCtx, n, {
+              isHovered: false,
+              isHit: false,
+              isSelectedHit: false,
+              alpha: 0.24
+            });
+          }
+        } else if (mobileSearching) {
+          drawNodeDot(edgesCtx, n, {
+            isHovered: false,
+            isHit: false,
+            isSelectedHit: false,
+            alpha: 0.16
+          });
+        } else {
+          drawNodeDot(nodesCtx, n, {
+            isHovered: n === activeNode,
+            isHit: false,
+            isSelectedHit: false,
+            alpha: 1.0
+          });
+        }
+      }
+
+      // LAYER 4 (#labelsLayer): Position Hover Label or Desktop Search Oval Labels
+      if (!searching && !state.isMobile && state.hoveredNode && !state.openCardId) {
+        const hn = state.hoveredNode;
+        const clampedX = Math.max(110, Math.min(vw - 110, hn.screenX));
+        const hoverOffset = getVisualRadius(hn, { isHovered: true }) + 9;
+        hoverLabel.style.transform = `translate3d(${clampedX.toFixed(1)}px, ${(hn.screenY - hoverOffset).toFixed(1)}px, 0) translate(-50%, -100%)`;
+      }
+
+      if (desktopSearching) {
+        state.ovalLabelEls.forEach((el, id) => {
+          const n = nodeMap.get(id);
+          if (!n) return;
+          const isTop = n.labelAbove !== undefined ? n.labelAbove : Math.sin(n.ovalAngle) < 0;
+          const ty = isTop ? "-100%" : "0%";
+          const gap = getVisualRadius(n, { isHit: true, unscaled: true }) + 7;
+          const oy = isTop ? -gap : gap;
+
+          el.style.transform = `translate3d(${n.screenX.toFixed(1)}px, ${(n.screenY + oy).toFixed(1)}px, 0) translate(-50%, ${ty})`;
+        });
+      }
+
+      requestAnimationFrame(renderFrame);
+    }
+
+    /* =====================================================================
+       Pointer Interactions (Hit Testing, Dragging, Pan, Wheel & Pinch Zoom)
+       ===================================================================== */
+    function findNodeAtScreen(mx, my, isTouch = false) {
+      const searching = state.searchQuery.length > 0 && !state.isMobile;
+      let best = null;
+      let bestDist = Infinity;
+      const minHit = isTouch ? 20 : 12;
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        const n = nodes[i];
+        if (searching && !state.searchHits.has(n.id)) continue;
+        const d = Math.hypot(mx - n.screenX, my - n.screenY);
+        const visR = getVisualRadius(n, { unscaled: searching });
+        const hitR = Math.max(minHit, visR + (isTouch ? 12 : 7));
+        if (d <= hitR && d < bestDist) {
+          best = n;
+          bestDist = d;
+        }
+      }
+      return best;
+    }
+
+    function setHoveredNode(n) {
+      if (state.hoveredNode === n) return;
+      state.hoveredNode = n;
+      if (n && !state.isMobile && !state.searchQuery && !state.openCardId && !state.folderModalOpen) {
+        hoverLabel.innerHTML =
+          `<span class="lbl-dot ${n.kind === "frontier" ? "is-frontier" : ""}" style="--lbl-color:${n.color}"></span>` +
+          `<span class="lbl-text">${esc(n.title)}</span>`;
+        hoverLabel.classList.add("visible");
+        edgesCanvas.classList.add("pointer");
+      } else {
+        hoverLabel.classList.remove("visible");
+        edgesCanvas.classList.remove("pointer");
+      }
+    }
+
+    const activePointers = new Map();
+    let isPanning = false;
+    let isPinching = false;
+    let pinchStartDist = 1;
+    let pinchStartScale = 1;
+    let pinchWorldMidX = 0;
+    let pinchWorldMidY = 0;
+    let pointerDownX = 0, pointerDownY = 0;
+    let panStartCamX = 0, panStartCamY = 0;
+    let pointerMoved = false;
+
+    edgesCanvas.addEventListener("pointerdown", e => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      if (state.folderModalOpen) return;
+
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+      edgesCanvas.setPointerCapture(e.pointerId);
+      state.cameraAnimActive = false;
+
+      // Two fingers active -> switch smoothly into pinch-to-zoom
+      if (activePointers.size === 2) {
+        isPanning = false;
+        state.draggedNode = null;
+        isPinching = true;
+        pointerMoved = true;
+        const pts = Array.from(activePointers.values());
+        pinchStartDist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        pinchStartScale = state.cam.scale;
+        const midX = (pts[0].x + pts[1].x) / 2;
+        const midY = (pts[0].y + pts[1].y) / 2;
+        pinchWorldMidX = (midX - state.cam.x) / state.cam.scale;
+        pinchWorldMidY = (midY - state.cam.y) / state.cam.scale;
+        return;
+      }
+
+      if (activePointers.size > 2) return;
+
+      pointerDownX = e.clientX;
+      pointerDownY = e.clientY;
+      pointerMoved = false;
+
+      const isTouch = e.pointerType === "touch";
+      const hit = findNodeAtScreen(e.clientX, e.clientY, isTouch);
+      if (hit) {
+        if (state.searchQuery && !state.isMobile) {
+          selectAndOpenFromSearch(hit.id);
+          return;
+        }
+        state.draggedNode = hit;
+        if (!isTouch) setHoveredNode(hit);
+        edgesCanvas.classList.add("panning");
+      } else {
+        isPanning = true;
+        panStartCamX = state.cam.x;
+        panStartCamY = state.cam.y;
+        edgesCanvas.classList.add("panning");
+      }
+    });
+
+    edgesCanvas.addEventListener("pointermove", e => {
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+      }
+
+      if (isPinching && activePointers.size >= 2) {
+        const pts = Array.from(activePointers.values());
+        const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        const midX = (pts[0].x + pts[1].x) / 2;
+        const midY = (pts[0].y + pts[1].y) / 2;
+        const nextScale = Math.max(0.16, Math.min(2.6, pinchStartScale * (dist / pinchStartDist)));
+        state.cam.scale = nextScale;
+        state.cam.x = midX - pinchWorldMidX * nextScale;
+        state.cam.y = midY - pinchWorldMidY * nextScale;
+        return;
+      }
+
+      const dist = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
+      if (dist >= (e.pointerType === "touch" ? 8 : 5)) pointerMoved = true;
+
+      if (state.draggedNode) {
+        if (pointerMoved) {
+          const w = screenToWorld(e.clientX, e.clientY);
+          state.draggedNode.x = w.x;
+          state.draggedNode.y = w.y;
+          state.draggedNode.vx = 0;
+          state.draggedNode.vy = 0;
+          wakePhysics(0.85);
+        }
+        return;
+      }
+
+      if (isPanning) {
+        state.cam.x = panStartCamX + (e.clientX - pointerDownX);
+        state.cam.y = panStartCamY + (e.clientY - pointerDownY);
+        return;
+      }
+
+      if (e.pointerType !== "touch" && !state.openCardId && !state.searchQuery && !state.folderModalOpen) {
+        setHoveredNode(findNodeAtScreen(e.clientX, e.clientY, false));
+      } else if (e.pointerType !== "touch" && state.searchQuery && !state.isMobile && !state.openCardId) {
+        edgesCanvas.classList.toggle("pointer", !!findNodeAtScreen(e.clientX, e.clientY, false));
+      }
+    });
+
+    const endPointer = e => {
+      activePointers.delete(e.pointerId);
+
+      if (isPinching) {
+        if (activePointers.size < 2) {
+          isPinching = false;
+          if (activePointers.size === 1) {
+            const rem = Array.from(activePointers.values())[0];
+            isPanning = true;
+            pointerDownX = rem.x;
+            pointerDownY = rem.y;
+            panStartCamX = state.cam.x;
+            panStartCamY = state.cam.y;
+          } else {
+            isPanning = false;
+            edgesCanvas.classList.remove("panning");
+          }
+        }
+        return;
+      }
+
+      if (state.draggedNode) {
+        const clickedNode = !pointerMoved ? state.draggedNode : null;
+        state.draggedNode = null;
+        edgesCanvas.classList.remove("panning");
+        if (clickedNode) {
+          setHoveredNode(null);
+          openCard(clickedNode.id, { pushHistory: false });
+        }
+        return;
+      }
+      if (isPanning) {
+        isPanning = false;
+        edgesCanvas.classList.remove("panning");
+      }
+    };
+    edgesCanvas.addEventListener("pointerup", endPointer);
+    edgesCanvas.addEventListener("pointercancel", endPointer);
+
+    // Wheel zoom: zooming in focuses cursor; zooming out smoothly pulls back to screen center
+    edgesCanvas.addEventListener("wheel", e => {
+      e.preventDefault();
+      state.cameraAnimActive = false;
+
+      const zoomingOut = e.deltaY > 0;
+      const factor = zoomingOut ? 0.915 : 1.09;
+      const nextScale = Math.max(0.16, Math.min(2.6, state.cam.scale * factor));
+      const wx = (e.clientX - state.cam.x) / state.cam.scale;
+      const wy = (e.clientY - state.cam.y) / state.cam.scale;
+
+      let nextCamX = e.clientX - wx * nextScale;
+      let nextCamY = e.clientY - wy * nextScale;
+
+      if (zoomingOut) {
+        const b = getGraphBounds();
+        const centerCamX = vw / 2 - b.cx * nextScale;
+        const centerCamY = vh / 2 - b.cy * nextScale;
+        nextCamX += (centerCamX - nextCamX) * 0.24;
+        nextCamY += (centerCamY - nextCamY) * 0.24;
+      }
+
+      state.cam.scale = nextScale;
+      state.cam.x = nextCamX;
+      state.cam.y = nextCamY;
+    }, { passive: false });
+
+    /* =====================================================================
+       Ambient Type-to-Search (Desktop Oval + Mobile Bottom-Up Ranked List)
+       ===================================================================== */
+    function runSearch(rawQuery) {
+      const q = normalize(rawQuery.trim());
+      if (!q) return [];
+      const results = [];
+      nodes.forEach(n => {
+        const title = normalize(n.title);
+        const en = normalize(n.en || "");
+        const aliases = (n.aliases || []).map(normalize).join(" ");
+        const def = normalize(n.def || n.why || "");
+        const facts = (n.facts || []).map(normalize).join(" ");
+        const predmet = (n.predmet || []).map(normalize).join(" ");
+        const themeLabel = n.theme ? normalize(themeMap.get(n.theme)?.label || "") : "";
+
+        let score = 0;
+        let pct = 0;
+        const titleRatio = Math.min(1, q.length / Math.max(1, title.length));
+
+        if (title === q) {
+          score = 100;
+          pct = 100;
+        } else if (title.startsWith(q)) {
+          score = 84 + titleRatio * 14;
+          pct = Math.round(82 + titleRatio * 15);
+        } else if (title.includes(q)) {
+          const idx = title.indexOf(q);
+          const posBonus = Math.max(0, 1 - idx / Math.max(1, title.length));
+          score = 62 + titleRatio * 14 + posBonus * 6;
+          pct = Math.round(66 + titleRatio * 12 + posBonus * 6);
+        } else if (en.includes(q) || aliases.includes(q)) {
+          score = 48 + Math.min(10, q.length * 1.5);
+          pct = Math.round(54 + Math.min(16, titleRatio * 18));
+        } else if (def.includes(q)) {
+          score = 30 + Math.min(8, q.length);
+          pct = Math.round(36 + Math.min(16, (q.length / 8) * 14));
+        } else if (facts.includes(q) || predmet.includes(q) || themeLabel.includes(q)) {
+          score = 14 + Math.min(6, q.length);
+          pct = Math.round(18 + Math.min(14, (q.length / 8) * 12));
+        }
+
+        if (score > 0) {
+          results.push({ node: n, score, pct: Math.max(15, Math.min(100, pct)) });
+        }
+      });
+
+      const limit = state.isMobile ? 60 : 22;
+      return results
+        .sort((a, b) => b.pct - a.pct || b.score - a.score || b.node.degree - a.node.degree)
+        .slice(0, limit);
+    }
+
+    function renderMobileSearchList() {
+      const results = state.searchResults;
+      btnMobileClearSearch.style.display = state.searchQuery ? "grid" : "none";
+
+      if (!state.searchQuery) {
+        mobileSearchListInner.innerHTML = "";
+        return;
+      }
+
+      if (!results.length) {
+        mobileSearchMeta.textContent = "0 výsledků";
+        mobileSearchListInner.innerHTML = `<div class="m-res-empty">Pro „${esc(state.searchQuery)}“ nebyl nalezen žádný pojem.</div>`;
+        return;
+      }
+
+      mobileSearchMeta.textContent = `${results.length} ${results.length === 1 ? "shoda" : (results.length < 5 ? "shody" : "shod")} · nejlepší dole`;
+
+      // Reverse order: lowest % match at the top, highest % match right above the bottom search field
+      const bottomUp = [...results].reverse();
+      const lastIdx = bottomUp.length - 1;
+
+      mobileSearchListInner.innerHTML = bottomUp.map(({ node, pct }, idx) => {
+        const isTopHit = idx === lastIdx;
+        const isFrontier = node.kind === "frontier";
+        let subText = "Téma";
+        if (node.kind === "frontier") {
+          subText = "Budoucí návaznost";
+        } else if (node.kind === "concept") {
+          subText = themeMap.get(node.theme)?.label || "Pojem";
+        }
+
+        return `
+          <button type="button" class="m-res-item${isTopHit ? " is-top-hit" : ""}" data-mobile-open="${esc(node.id)}" style="--item-color:${node.color}">
+            <span class="m-res-main">
+              <span class="m-res-title">${highlightInline(node.title, state.searchQuery)}</span>
+              <span class="m-res-sub">
+                <span class="m-res-dot ${isFrontier ? "is-frontier" : ""}"></span>
+                <span>${esc(subText)}</span>
+              </span>
+            </span>
+          </button>`;
+      }).join("");
+
+      // Snap scroll to the bottom so the highest % match sits immediately next to the thumb & search bar
+      requestAnimationFrame(() => {
+        mobileSearchList.scrollTop = mobileSearchList.scrollHeight;
+      });
+    }
+
+    function renderSearchWord(query) {
+      searchTextBox.innerHTML = `<span class="search-query-text">${esc(query)}</span>`;
+    }
+
+    function rebuildSearchLabels() {
+      searchLabelsContainer.innerHTML = "";
+      state.ovalLabelEls.clear();
+
+      state.searchResults.forEach(({ node }, idx) => {
+        const el = document.createElement("button");
+        el.type = "button";
+        el.className = "graph-label";
+        if (state.searchNavActive && idx === state.searchSelectedIdx) {
+          el.classList.add("is-selected");
+        }
+        el.innerHTML =
+          `<span class="lbl-dot ${node.kind === "frontier" ? "is-frontier" : ""}" style="--lbl-color:${node.color}"></span>` +
+          `<span class="lbl-text">${highlightInline(node.title, state.searchQuery)}</span>`;
+        el.addEventListener("click", e => {
+          e.stopPropagation();
+          selectAndOpenFromSearch(node.id);
+        });
+        searchLabelsContainer.appendChild(el);
+        state.ovalLabelEls.set(node.id, el);
+      });
+    }
+
+    function updateSelectedSearchLabel() {
+      const activeId = state.searchNavActive
+        ? state.searchResults[state.searchSelectedIdx]?.node.id
+        : null;
+      state.ovalLabelEls.forEach((el, id) => {
+        el.classList.toggle("is-selected", id === activeId);
+      });
+    }
+
+    /**
+     * Places matched desktop search nodes on clean concentric oval(s) strictly outside
+     * the center query box, and resolves all label-to-label overlaps via AABB relaxation.
+     */
+    function computeOvalTargets() {
+      nodes.forEach(n => {
+        n.ovalTargetX = null;
+        n.ovalTargetY = null;
+      });
+
+      const hits = state.searchResults;
+      if (!hits.length) return;
+
+      const cx = vw / 2;
+      const cy = vh / 2;
+
+      const rect = searchTextBox.getBoundingClientRect();
+      const boxHalfW = Math.max(90, (rect.width || 180) / 2) + 34;
+      const boxHalfH = Math.max(38, (rect.height || 64) / 2) + 28;
+
+      const innerCount = Math.min(hits.length, 10);
+      const outerCount = Math.max(0, hits.length - innerCount);
+
+      const maxRx1 = Math.max(boxHalfW + 85, vw * 0.41);
+      const maxRy1 = Math.max(boxHalfH + 78, vh * 0.36);
+
+      const rx1 = Math.min(maxRx1, Math.max(boxHalfW + 95, 195 + innerCount * 16));
+      const ry1 = Math.min(maxRy1, Math.max(boxHalfH + 78, 128 + innerCount * 11));
+
+      const rx2 = Math.min(vw * 0.455, rx1 + 110);
+      const ry2 = Math.min(vh * 0.44, ry1 + 92);
+
+      const items = hits.map(({ node }, idx) => {
+        const el = state.ovalLabelEls.get(node.id);
+        const lw = el ? Math.max(60, el.offsetWidth) : 130;
+        const lh = el ? Math.max(24, el.offsetHeight) : 28;
+
+        let ang, rx, ry;
+        if (idx < innerCount) {
+          ang = -Math.PI / 2 + (idx / innerCount) * Math.PI * 2;
+          rx = rx1;
+          ry = ry1;
+        } else {
+          const oIdx = idx - innerCount;
+          ang = -Math.PI / 2 + ((oIdx + 0.5) / outerCount) * Math.PI * 2;
+          rx = rx2;
+          ry = ry2;
+        }
+
+        const x = cx + Math.cos(ang) * rx;
+        const y = cy + Math.sin(ang) * ry;
+        return {
+          node,
+          x,
+          y,
+          ang,
+          lw,
+          lh,
+          labelAbove: Math.sin(ang) < 0
+        };
+      });
+
+      const getCombinedBox = it => {
+        const halfW = it.lw / 2 + 8;
+        const dotClear = getVisualRadius(it.node, { isHit: true, unscaled: true }) + 7;
+        if (it.labelAbove) {
+          return {
+            x1: it.x - halfW,
+            x2: it.x + halfW,
+            y1: it.y - dotClear - it.lh - 5,
+            y2: it.y + dotClear
+          };
+        }
+        return {
+          x1: it.x - halfW,
+          x2: it.x + halfW,
+          y1: it.y - dotClear,
+          y2: it.y + dotClear + it.lh + 5
+        };
+      };
+
+      const padScreen = 16;
+      const excl = {
+        x1: cx - boxHalfW,
+        x2: cx + boxHalfW,
+        y1: cy - boxHalfH,
+        y2: cy + boxHalfH
+      };
+
+      // Iterative AABB collision solver prevents any two labels or the center word from overlapping
+      for (let iter = 0; iter < 70; iter++) {
+        let moved = false;
+
+        // 1. Pairwise label-box separation
+        for (let i = 0; i < items.length; i++) {
+          const a = items[i];
+          const ba = getCombinedBox(a);
+          for (let j = i + 1; j < items.length; j++) {
+            const b = items[j];
+            const bb = getCombinedBox(b);
+
+            const ox = Math.min(ba.x2, bb.x2) - Math.max(ba.x1, bb.x1);
+            const oy = Math.min(ba.y2, bb.y2) - Math.max(ba.y1, bb.y1);
+            if (ox > 0 && oy > 0) {
+              moved = true;
+              if (oy < ox * 1.15) {
+                const dir = (a.y <= b.y) ? -1 : 1;
+                const shift = (oy / 2) + 2;
+                a.y += dir * shift;
+                b.y -= dir * shift;
+              } else {
+                const dir = (a.x <= b.x) ? -1 : 1;
+                const shift = (ox / 2) + 2;
+                a.x += dir * shift;
+                b.x -= dir * shift;
+              }
+            }
+          }
+        }
+
+        // 2. Push outside central search word box and clamp inside viewport
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i];
+          it.labelAbove = it.y < cy;
+          const b = getCombinedBox(it);
+
+          const ox = Math.min(b.x2, excl.x2) - Math.max(b.x1, excl.x1);
+          const oy = Math.min(b.y2, excl.y2) - Math.max(b.y1, excl.y1);
+          if (ox > 0 && oy > 0) {
+            moved = true;
+            if (oy < ox) {
+              it.y += (it.y < cy ? -1 : 1) * (oy + 4);
+            } else {
+              it.x += (it.x < cx ? -1 : 1) * (ox + 4);
+            }
+          }
+
+          const b2 = getCombinedBox(it);
+          if (b2.x1 < padScreen) it.x += padScreen - b2.x1;
+          if (b2.x2 > vw - padScreen) it.x -= b2.x2 - (vw - padScreen);
+          if (b2.y1 < padScreen) it.y += padScreen - b2.y1;
+          if (b2.y2 > vh - padScreen) it.y -= b2.y2 - (vh - padScreen);
+        }
+
+        if (!moved) break;
+      }
+
+      items.forEach(it => {
+        it.node.ovalTargetX = it.x;
+        it.node.ovalTargetY = it.y;
+        it.node.ovalAngle = Math.atan2(it.y - cy, it.x - cx);
+        it.node.labelAbove = it.y < cy;
+      });
+    }
+
+    function updateSearchState(nextQuery) {
+      state.searchQuery = nextQuery;
+      const active = nextQuery.length > 0;
+      document.body.classList.toggle("search-active", active);
+
+      if (mobileSearchInput.value !== nextQuery) {
+        mobileSearchInput.value = nextQuery;
+      }
+      btnMobileClearSearch.style.display = active ? "grid" : "none";
+
+      if (!active) {
+        state.searchResults = [];
+        state.searchHits.clear();
+        state.searchSelectedIdx = 0;
+        state.searchNavActive = false;
+        searchTextBox.innerHTML = "";
+        searchLabelsContainer.innerHTML = "";
+        mobileSearchListInner.innerHTML = "";
+        state.ovalLabelEls.clear();
+        nodes.forEach(n => { n.ovalTargetX = null; n.ovalTargetY = null; });
+        return;
+      }
+
+      setHoveredNode(null);
+      state.searchResults = runSearch(nextQuery);
+      state.searchHits = new Set(state.searchResults.map(r => r.node.id));
+      state.searchSelectedIdx = 0;
+      state.searchNavActive = false;
+
+      if (state.isMobile) {
+        searchTextBox.innerHTML = "";
+        searchLabelsContainer.innerHTML = "";
+        state.ovalLabelEls.clear();
+        nodes.forEach(n => { n.ovalTargetX = null; n.ovalTargetY = null; });
+        renderMobileSearchList();
+      } else {
+        renderSearchWord(nextQuery);
+        rebuildSearchLabels();
+        computeOvalTargets();
+      }
+    }
+
+    /**
+     * Opens a concept directly from search while PRESERVING the search query in memory,
+     * so closing the card returns straight back to the active search.
+     */
+    function selectAndOpenFromSearch(id) {
+      if (document.activeElement === mobileSearchInput) {
+        mobileSearchInput.blur();
+      }
+      openCard(id, { pushHistory: false, panCamera: false });
+    }
+
+    // Mobile search bar & bottom-up list listeners
+    mobileSearchInput.addEventListener("input", () => {
+      updateSearchState(mobileSearchInput.value);
+    });
+
+    mobileSearchInput.addEventListener("keydown", e => {
+      if (e.key === "Enter" && state.searchResults.length) {
+        e.preventDefault();
+        selectAndOpenFromSearch(state.searchResults[0].node.id);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        updateSearchState("");
+        mobileSearchInput.blur();
+      }
+    });
+
+    mobileSearchListInner.addEventListener("click", e => {
+      const btn = e.target.closest("[data-mobile-open]");
+      if (btn) {
+        selectAndOpenFromSearch(btn.dataset.mobileOpen);
+      }
+    });
+
+    const dismissMobileSearch = () => {
+      updateSearchState("");
+      mobileSearchInput.blur();
+    };
+    btnMobileClearSearch.addEventListener("click", () => {
+      updateSearchState("");
+      mobileSearchInput.focus();
+    });
+    btnMobileDismissSearch.addEventListener("click", dismissMobileSearch);
+    mobileSearchBackdrop.addEventListener("click", dismissMobileSearch);
+
+    /* =====================================================================
+       Expanded Concept Definition Card (Artcraft Editorial Panel)
+       ===================================================================== */
+    function buildConnectionsHtml(nodeId) {
+      const list = adj.get(nodeId) || [];
+      if (!list.length) {
+        return `<div style="font:400 12.5px var(--font-body);color:var(--muted);">Zatím bez explicitních souvislostí.</div>`;
+      }
+      return `<div class="conn-list">${list.map(({ id, why }) => {
+        const target = nodeMap.get(id);
+        if (!target) return "";
+        const isFr = target.kind === "frontier";
+        return `
+          <button type="button" class="conn-cell" data-jump="${esc(id)}">
+            <span class="conn-cell-top">
+              <span class="conn-cell-left">
+                <span class="conn-cell-dot ${isFr ? "is-frontier" : ""}" style="background:${target.color}"></span>
+                <span>${esc(target.title)}</span>
+                ${target.status === "conflict" ? `<span class="conflict-tag">KONFLIKT</span>` : ""}
+              </span>
+              <span class="conn-cell-arrow">→</span>
+            </span>
+            ${why ? `<span class="conn-cell-why">${esc(why)}</span>` : ""}
+          </button>`;
+      }).join("")}</div>`;
+    }
+
+    function renderCardContent(n) {
+      const hasBack = state.cardHistory.length > 0;
+      const backBtnHtml = hasBack
+        ? `<button type="button" class="meta-action-btn" data-card-back="1" title="Zpět">←</button>`
+        : "";
+
+      conceptCard.style.setProperty("--nc", n.color);
+
+      if (n.kind === "theme") {
+        const items = activeConcepts
+          .filter(c => c.theme === n.id)
+          .sort((a, b) => (nodeMap.get(b.id)?.degree || 0) - (nodeMap.get(a.id)?.degree || 0));
+
+        conceptCard.innerHTML = `
+          <div class="card-accent"></div>
+          <div class="card-meta-bar">
+            <div class="meta-theme-cell">
+              <span class="meta-theme-sq"></span>
+              <span class="meta-theme-name">Téma · ${items.length} pojmů</span>
+            </div>
+            <div class="meta-right-group">
+              ${backBtnHtml}
+              <button type="button" class="meta-action-btn" data-card-close="1" title="Zavřít (Esc)">×</button>
+            </div>
+          </div>
+          <div class="card-scroll">
+            <div class="card-section">
+              <h2 class="card-title">${esc(n.title)}</h2>
+            </div>
+            <div class="card-section">
+              <div class="sec-label">Pojmy v tomto tématu (${items.length})</div>
+              <div class="conn-list">
+                ${items.map(c => `
+                  <button type="button" class="conn-cell" data-jump="${esc(c.id)}">
+                    <span class="conn-cell-top">
+                      <span class="conn-cell-left">
+                        <span class="conn-cell-dot" style="background:${n.color}"></span>
+                        <span>${esc(c.title)}</span>
+                        ${c.status === "conflict" ? `<span class="conflict-tag">KONFLIKT</span>` : ""}
+                      </span>
+                      <span class="conn-cell-arrow">→</span>
+                    </span>
+                  </button>`).join("")}
+              </div>
+            </div>
+          </div>`;
+        return;
+      }
+
+      if (n.kind === "frontier") {
+        conceptCard.innerHTML = `
+          <div class="card-accent"></div>
+          <div class="card-meta-bar">
+            <div class="meta-theme-cell">
+              <span class="meta-theme-sq is-frontier"></span>
+              <span class="meta-theme-name">Budoucí návaznost</span>
+            </div>
+            <div class="meta-right-group">
+              ${backBtnHtml}
+              <button type="button" class="meta-action-btn" data-card-close="1" title="Zavřít (Esc)">×</button>
+            </div>
+          </div>
+          <div class="card-scroll">
+            <div class="card-section">
+              <h2 class="card-title">${esc(n.title)}</h2>
+            </div>
+            <div class="card-section">
+              <div class="sec-label">Proč je uzel na obvodu</div>
+              <p class="card-def">${esc(n.why || "Odkazovaný pojem zatím nemá vlastní poznámku.")}</p>
+            </div>
+            <div class="card-section">
+              <div class="sec-label">Čekající propojení (${(adj.get(n.id) || []).length})</div>
+              ${buildConnectionsHtml(n.id)}
+            </div>
+          </div>`;
+        return;
+      }
+
+      // Standard Concept Card
+      const theme = themeMap.get(n.theme);
+      const subjectsHtml = (n.predmet || []).map(p => `<div class="meta-subject-cell">${esc(p)}</div>`).join("");
+      const aliasLine = [n.en, ...(n.aliases || [])].filter(Boolean).join(" · ");
+
+      const conflictHtml = (n.status === "conflict" && n.conflict) ? `
+        <div class="card-section">
+          <div class="conflict-box">
+            <div class="conflict-title">Konflikt informací</div>
+            <div class="conflict-row"><b>Původní:</b> ${esc(n.conflict.oldText)}<span class="conflict-src">${esc(n.conflict.oldSource)}</span></div>
+            <div class="conflict-row"><b>Novější:</b> ${esc(n.conflict.newText)}<span class="conflict-src">${esc(n.conflict.newSource)}</span></div>
+            <div class="conflict-row"><b>Doporučení:</b> ${esc(n.conflict.suggestion)}</div>
+            <div class="conflict-actions">
+              <button type="button" class="art-btn primary" data-resolve="${esc(n.id)}" data-choice="new">Přijmout novější</button>
+              <button type="button" class="art-btn" data-resolve="${esc(n.id)}" data-choice="old">Ponechat původní</button>
+            </div>
+          </div>
+        </div>` : "";
+
+      const factsHtml = (n.facts && n.facts.length) ? `
+        <div class="card-section">
+          <div class="sec-label">Klíčová fakta</div>
+          <ul class="card-facts">${n.facts.map(f => `<li>${esc(f)}</li>`).join("")}</ul>
+        </div>` : "";
+
+      let mediaHtml = "";
+      if (n.media) {
+        if (MEDIA_SVGS[n.media]) {
+          mediaHtml = `
+            <div class="card-section">
+              <div class="media-frame">
+                <div class="media-head"><span>Schéma · ${esc(n.media)}</span><span>Excalidraw</span></div>
+                <div class="media-svg-wrap">${MEDIA_SVGS[n.media]}</div>
+              </div>
+            </div>`;
+        } else {
+          const imgKey = n.media.split("/").pop().toLowerCase();
+          const imgUrl = customImages.get(n.media) || customImages.get(imgKey);
+          if (imgUrl) {
+            mediaHtml = `
+              <div class="card-section">
+                <div class="media-frame">
+                  <div class="media-head"><span>Příloha · ${esc(n.media)}</span><span>lokální obrázek</span></div>
+                  <div class="media-svg-wrap"><img src="${imgUrl}" alt="${esc(n.title)}"></div>
+                </div>
+              </div>`;
+          }
+        }
+      }
+
+      conceptCard.innerHTML = `
+        <div class="card-accent"></div>
+        <div class="card-meta-bar">
+          <div class="meta-theme-cell">
+            <span class="meta-theme-sq"></span>
+            <span class="meta-theme-name">${esc(theme ? theme.label : "Pojem")}</span>
+          </div>
+          <div class="meta-right-group">
+            ${subjectsHtml}
+            ${backBtnHtml}
+            <button type="button" class="meta-action-btn" data-card-close="1" title="Zavřít (Esc)">×</button>
+          </div>
+        </div>
+        <div class="card-scroll">
+          <div class="card-section">
+            <h2 class="card-title">${esc(n.title)}</h2>
+            ${aliasLine ? `<div class="card-aliases">${esc(aliasLine)}</div>` : ""}
+          </div>
+          <div class="card-section">
+            <div class="sec-label">Definice</div>
+            <p class="card-def">${esc(n.def || "Bez definice.")}</p>
+          </div>
+          ${conflictHtml}
+          ${factsHtml}
+          ${mediaHtml}
+          <div class="card-section">
+            <div class="sec-label">Propojení (${(adj.get(n.id) || []).length})</div>
+            ${buildConnectionsHtml(n.id)}
+          </div>
+        </div>
+        <div class="card-footer">
+          <span class="path" title="${esc(n.source || "")}">${esc(n.source || state.sourceLabel)}</span>
+          <span class="ro-badge">read-only</span>
+        </div>`;
+    }
+
+    function openCard(id, { pushHistory = false, panCamera = true } = {}) {
+      const n = nodeMap.get(id);
+      if (!n) return;
+
+      if (pushHistory && state.openCardId && state.openCardId !== id) {
+        state.cardHistory.push(state.openCardId);
+        if (state.cardHistory.length > 24) state.cardHistory.shift();
+      } else if (!pushHistory) {
+        state.cardHistory = [];
+      }
+
+      state.openCardId = id;
+      setHoveredNode(null);
+      renderCardContent(n);
+      document.body.classList.add("card-open");
+      cardLayer.classList.add("open");
+      cardLayer.setAttribute("aria-hidden", "false");
+
+      if (panCamera && !state.searchQuery) {
+        panCameraToNode(id);
+      }
+    }
+
+    function closeCard({ restoreSearch = true } = {}) {
+      state.openCardId = null;
+      state.cardHistory = [];
+      document.body.classList.remove("card-open");
+      cardLayer.classList.remove("open");
+      cardLayer.setAttribute("aria-hidden", "true");
+      if (restoreSearch && state.searchQuery) {
+        if (state.isMobile) {
+          requestAnimationFrame(() => {
+            mobileSearchList.scrollTop = mobileSearchList.scrollHeight;
+          });
+        } else {
+          computeOvalTargets();
+        }
+      }
+    }
+
+    function resolveConflict(id, choice) {
+      const n = nodeMap.get(id);
+      const c = conceptMap.get(id);
+      if (!n || n.status !== "conflict") return;
+      if (choice === "new" && n.conflict) {
+        n.def = `${n.def} (Upřesněno: ${n.conflict.newText}.)`;
+      }
+      n.status = "active";
+      n.conflict = null;
+      if (c) {
+        c.status = "active";
+        c.def = n.def;
+        c.conflict = null;
+      }
+      if (state.openCardId === id) renderCardContent(n);
+    }
+
+    cardBackdrop.addEventListener("click", () => closeCard({ restoreSearch: true }));
+    conceptCard.addEventListener("click", e => {
+      const closeBtn = e.target.closest("[data-card-close]");
+      if (closeBtn) { closeCard({ restoreSearch: true }); return; }
+
+      const backBtn = e.target.closest("[data-card-back]");
+      if (backBtn) {
+        const prev = state.cardHistory.pop();
+        if (prev) openCard(prev, { pushHistory: false, panCamera: !state.searchQuery });
+        return;
+      }
+
+      const jumpBtn = e.target.closest("[data-jump]");
+      if (jumpBtn) {
+        openCard(jumpBtn.dataset.jump, { pushHistory: true, panCamera: !state.searchQuery });
+        return;
+      }
+
+      const resolveBtn = e.target.closest("[data-resolve]");
+      if (resolveBtn) {
+        resolveConflict(resolveBtn.dataset.resolve, resolveBtn.dataset.choice);
+      }
+    });
+
+    /* =====================================================================
+       Folder / Obsidian Markdown & JSON Loader
+       ===================================================================== */
+    function parseFrontmatter(raw) {
+      const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+      if (!match) return { meta: {}, body: raw };
+      const meta = {};
+      match[1].split(/\r?\n/).forEach(line => {
+        const m = line.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+        if (!m) return;
+        const key = m[1].trim().toLowerCase();
+        let val = m[2].trim();
+        if (val.startsWith("[") && val.endsWith("]")) {
+          meta[key] = val.slice(1, -1).split(",").map(x => x.trim().replace(/^['"]|['"]$/g, "")).filter(Boolean);
+        } else {
+          meta[key] = val.replace(/^['"]|['"]$/g, "");
+        }
+      });
+      return { meta, body: match[2] };
+    }
+
+    function parseMarkdownConcept(rawText, relPath) {
+      const { meta, body } = parseFrontmatter(rawText);
+      const parts = relPath.replace(/\\/g, "/").split("/").filter(Boolean);
+      const fileName = parts[parts.length - 1] || "pojem.md";
+      const stem = fileName.replace(/\.md$/i, "");
+      const folderTheme = parts.length >= 2 ? parts[parts.length - 2] : "Obecné";
+
+      const lines = body.split(/\r?\n/);
+      let h1Title = "";
+      const defLines = [];
+      const facts = [];
+      const wikiLinks = [];
+      let media = typeof meta.media === "string" ? meta.media : "";
+
+      const imgMatch = body.match(/!\[\[([^\]]+)\]\]/);
+      if (!media && imgMatch) media = imgMatch[1].split("|")[0].trim();
+
+      // Extract [[Target]] or [[Target|reason]] wikilinks
+      const linkRe = /(?<!!)\[\[([^\]]+)\]\]/g;
+      let lm;
+      while ((lm = linkRe.exec(body)) !== null) {
+        const [rawTarget, rawWhy] = lm[1].split("|");
+        const target = (rawTarget || "").split("#")[0].trim();
+        if (target) wikiLinks.push({ target, why: (rawWhy || "").trim() });
+      }
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        if (!h1Title && line.startsWith("# ")) {
+          h1Title = line.slice(2).trim();
+          continue;
+        }
+        if (/^[-*]\s+/.test(line)) {
+          const cleaned = line.replace(/^[-*]\s+/, "").replace(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g, "$1").trim();
+          if (cleaned) facts.push(cleaned);
+        } else if (!line.startsWith("#") && !line.startsWith("![[")) {
+          const cleaned = line.replace(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g, "$1").trim();
+          if (cleaned) defLines.push(cleaned);
+        }
+      }
+
+      const title = (typeof meta.title === "string" && meta.title) || h1Title || stem;
+      const themeLabel = (typeof meta.theme === "string" && meta.theme) || folderTheme;
+      const predmet = Array.isArray(meta.predmet)
+        ? meta.predmet
+        : (typeof meta.predmet === "string" && meta.predmet ? [meta.predmet] : []);
+      const aliases = Array.isArray(meta.aliases)
+        ? meta.aliases
+        : (typeof meta.aliases === "string" && meta.aliases ? meta.aliases.split(",").map(s => s.trim()).filter(Boolean) : []);
+
+      return {
+        id: typeof meta.id === "string" && meta.id ? slugify(meta.id) : slugify(title),
+        title,
+        en: typeof meta.en === "string" ? meta.en : "",
+        aliases,
+        themeLabel,
+        predmet,
+        def: defLines.join(" ") || "Definice zatím nebyla doplněna.",
+        facts,
+        media,
+        source: relPath,
+        status: meta.status === "conflict" ? "conflict" : "active",
+        wikiLinks
+      };
+    }
+
+    function buildDatasetFromParsedRecords(records, imagesMap, sourceName) {
+      const themeBySlug = new Map();
+      const concepts = [];
+      const lookupByNorm = new Map();
+      const usedIds = new Set();
+
+      records.forEach(rec => {
+        const thId = "t-" + slugify(rec.themeLabel || "Obecné");
+        if (!themeBySlug.has(thId)) {
+          themeBySlug.set(thId, {
+            id: thId,
+            label: rec.themeLabel || "Obecné",
+            color: THEME_PALETTE[themeBySlug.size % THEME_PALETTE.length]
+          });
+        }
+        let uniqueId = rec.id || slugify(rec.title);
+        if (usedIds.has(uniqueId)) {
+          let suffix = 2;
+          while (usedIds.has(`${uniqueId}-${suffix}`)) suffix++;
+          uniqueId = `${uniqueId}-${suffix}`;
+        }
+        usedIds.add(uniqueId);
+        rec.id = uniqueId;
+
+        const concept = {
+          id: uniqueId,
+          title: rec.title,
+          en: rec.en,
+          aliases: rec.aliases,
+          theme: thId,
+          predmet: rec.predmet,
+          def: rec.def,
+          facts: rec.facts,
+          media: rec.media,
+          source: rec.source,
+          status: rec.status
+        };
+        concepts.push(concept);
+        lookupByNorm.set(normalize(concept.id), concept.id);
+        lookupByNorm.set(normalize(concept.title), concept.id);
+        (concept.aliases || []).forEach(al => lookupByNorm.set(normalize(al), concept.id));
+      });
+
+      const frontierByNorm = new Map();
+      const frontier = [];
+      const edges = [];
+
+      records.forEach(rec => {
+        (rec.wikiLinks || []).forEach(({ target, why }) => {
+          const normT = normalize(target);
+          if (!normT) return;
+          let targetId = lookupByNorm.get(normT) || lookupByNorm.get(normalize(slugify(target)));
+          if (!targetId) {
+            if (!frontierByNorm.has(normT)) {
+              const fid = "f-" + slugify(target);
+              frontierByNorm.set(normT, fid);
+              frontier.push({
+                id: fid,
+                title: target,
+                why: why || `Odkazováno z poznámky „${rec.title}“.`
+              });
+            }
+            targetId = frontierByNorm.get(normT);
+          }
+          if (targetId && targetId !== rec.id) {
+            edges.push([rec.id, targetId, why]);
+          }
+        });
+      });
+
+      return {
+        themes: Array.from(themeBySlug.values()),
+        concepts,
+        frontier,
+        edges,
+        images: imagesMap,
+        sourceName
+      };
+    }
+
+    async function loadFilesIntoGraph(fileEntries, folderName = "Vlastní složka") {
+      const mdRecords = [];
+      const imagesMap = new Map();
+      let jsonDataset = null;
+
+      for (const { file, relPath } of fileEntries) {
+        const lower = file.name.toLowerCase();
+        if (lower.endsWith(".md")) {
+          const text = await file.text();
+          mdRecords.push(parseMarkdownConcept(text, relPath || file.name));
+        } else if (lower.endsWith(".json") && !jsonDataset) {
+          try {
+            const parsed = JSON.parse(await file.text());
+            if (parsed && Array.isArray(parsed.concepts)) {
+              jsonDataset = parsed;
+            }
+          } catch (_) {}
+        } else if (/\.(png|jpe?g|webp|gif|svg)$/i.test(lower)) {
+          const url = URL.createObjectURL(file);
+          imagesMap.set(file.name.toLowerCase(), url);
+          if (relPath) imagesMap.set(relPath, url);
+        }
+      }
+
+      if (mdRecords.length) {
+        const ds = buildDatasetFromParsedRecords(mdRecords, imagesMap, `${folderName} · ${mdRecords.length} pojmů`);
+        loadDataset(ds);
+        folderModalStatus.textContent = `Načteno ${mdRecords.length} pojmů ze složky „${folderName}“.`;
+        closeFolderModal();
+      } else if (jsonDataset) {
+        const themes = Array.isArray(jsonDataset.themes) && jsonDataset.themes.length
+          ? jsonDataset.themes
+          : [{ id: "t-general", label: "Obecné", color: THEME_PALETTE[0] }];
+        loadDataset({
+          themes,
+          concepts: jsonDataset.concepts || [],
+          frontier: jsonDataset.frontier || [],
+          edges: jsonDataset.edges || [],
+          images: imagesMap,
+          sourceName: `${folderName} · ${(jsonDataset.concepts || []).length} pojmů`
+        });
+        folderModalStatus.textContent = `Načten JSON dataset (${(jsonDataset.concepts || []).length} pojmů).`;
+        closeFolderModal();
+      } else {
+        folderModalStatus.textContent = "Ve složce nebyly nalezeny žádné .md ani kompatibilní .json soubory.";
+      }
+    }
+
+    async function collectFilesFromDirHandle(dirHandle, prefix = "") {
+      const results = [];
+      for await (const [name, handle] of dirHandle.entries()) {
+        if (name.startsWith(".")) continue;
+        const relPath = prefix ? `${prefix}/${name}` : name;
+        if (handle.kind === "file") {
+          const file = await handle.getFile();
+          results.push({ file, relPath });
+        } else if (handle.kind === "directory") {
+          const sub = await collectFilesFromDirHandle(handle, relPath);
+          results.push(...sub);
+        }
+      }
+      return results;
+    }
+
+    function collectFilesFromEntry(entry, prefix = "") {
+      return new Promise(resolve => {
+        if (entry.isFile) {
+          entry.file(
+            file => resolve([{ file, relPath: prefix ? `${prefix}/${file.name}` : file.name }]),
+            () => resolve([])
+          );
+        } else if (entry.isDirectory) {
+          const reader = entry.createReader();
+          const all = [];
+          const readBatch = () => {
+            reader.readEntries(async entries => {
+              if (!entries.length) {
+                resolve(all);
+                return;
+              }
+              for (const child of entries) {
+                if (child.name.startsWith(".")) continue;
+                const sub = await collectFilesFromEntry(child, prefix ? `${prefix}/${entry.name}` : entry.name);
+                all.push(...sub);
+              }
+              readBatch();
+            }, () => resolve(all));
+          };
+          readBatch();
+        } else {
+          resolve([]);
+        }
+      });
+    }
+
+    function openFolderModal() {
+      state.folderModalOpen = true;
+      folderModalStatus.textContent = "";
+      btnReloadFolder.style.display = state.folderHandle ? "inline-block" : "none";
+      folderModalLayer.classList.add("open");
+      folderModalLayer.setAttribute("aria-hidden", "false");
+    }
+
+    function closeFolderModal() {
+      state.folderModalOpen = false;
+      folderModalLayer.classList.remove("open");
+      folderModalLayer.setAttribute("aria-hidden", "true");
+    }
+
+    function downloadSampleMarkdown() {
+      const sample = [
+        "---",
+        "title: DNA-polymeráza",
+        "theme: Replikace DNA",
+        "predmet: [biologie]",
+        "en: DNA polymerase",
+        "---",
+        "Enzym prodlužující řetězec DNA výhradně ve směru 5'→3' od volného 3'-OH konce.",
+        "",
+        "- DNA-polymeráza III zajišťuje hlavní syntézu od primeru",
+        "- Propojení: [[Replikace DNA|hlavní enzym]], [[Primáza|dodává RNA primer]]"
+      ].join("\n");
+      const blob = new Blob([sample], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "dna-polymeraza.md";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    async function tryAutoloadLocalFolder() {
+      if (location.protocol === "file:") return false;
+      try {
+        const res = await fetch("./pojmy/index.json", { cache: "no-store" });
+        if (!res.ok) return false;
+        const manifest = await res.json();
+        const fileList = Array.isArray(manifest) ? manifest : (Array.isArray(manifest.files) ? manifest.files : []);
+        if (!fileList.length) return false;
+        const records = [];
+        for (const rel of fileList) {
+          const fRes = await fetch(`./pojmy/${rel}`, { cache: "no-store" });
+          if (!fRes.ok) continue;
+          const txt = await fRes.text();
+          records.push(parseMarkdownConcept(txt, rel));
+        }
+        if (!records.length) return false;
+        loadDataset(buildDatasetFromParsedRecords(records, new Map(), `./pojmy/ · ${records.length} pojmů`));
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    // Folder Modal & File Input Event Listeners
+    btnCloseFolderModal.addEventListener("click", closeFolderModal);
+    folderModalBackdrop.addEventListener("click", closeFolderModal);
+    btnDownloadSample.addEventListener("click", downloadSampleMarkdown);
+    btnResetDemo.addEventListener("click", () => {
+      state.folderHandle = null;
+      loadDataset({
+        themes: DEMO_THEMES,
+        concepts: DEMO_CONCEPTS,
+        frontier: DEMO_FRONTIER,
+        edges: DEMO_EDGES,
+        sourceName: "Ukázková sada · Genetika"
+      });
+      closeFolderModal();
+    });
+
+    btnPickFolder.addEventListener("click", async () => {
+      if (typeof window.showDirectoryPicker === "function") {
+        try {
+          const handle = await window.showDirectoryPicker({ mode: "read" });
+          state.folderHandle = handle;
+          const files = await collectFilesFromDirHandle(handle);
+          await loadFilesIntoGraph(files, handle.name);
+          return;
+        } catch (err) {
+          if (err && err.name === "AbortError") return;
+        }
+      }
+      folderFallbackInput.value = "";
+      folderFallbackInput.click();
+    });
+
+    btnReloadFolder.addEventListener("click", async () => {
+      if (!state.folderHandle) return;
+      try {
+        const files = await collectFilesFromDirHandle(state.folderHandle);
+        await loadFilesIntoGraph(files, state.folderHandle.name);
+      } catch (_) {
+        folderModalStatus.textContent = "Nepodařilo se znovu přečíst složku — vyber ji prosím znovu.";
+      }
+    });
+
+    folderFallbackInput.addEventListener("change", async e => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      const rootName = (files[0].webkitRelativePath || "").split("/")[0] || "Vybraná složka";
+      const entries = files.map(file => ({
+        file,
+        relPath: file.webkitRelativePath || file.name
+      }));
+      await loadFilesIntoGraph(entries, rootName);
+    });
+
+    // Global Drag & Drop Folder Support
+    let dragDepth = 0;
+    window.addEventListener("dragenter", e => {
+      if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes("Files")) return;
+      e.preventDefault();
+      dragDepth++;
+      dropOverlay.classList.add("visible");
+    });
+    window.addEventListener("dragover", e => {
+      if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes("Files")) return;
+      e.preventDefault();
+    });
+    window.addEventListener("dragleave", () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) dropOverlay.classList.remove("visible");
+    });
+    window.addEventListener("drop", async e => {
+      e.preventDefault();
+      dragDepth = 0;
+      dropOverlay.classList.remove("visible");
+      const items = Array.from(e.dataTransfer?.items || []);
+      const entries = [];
+      let folderName = "Přetažená složka";
+
+      for (const item of items) {
+        const webkitEntry = item.webkitGetAsEntry ? item.webkitGetAsEntry() : null;
+        if (webkitEntry) {
+          if (webkitEntry.isDirectory) folderName = webkitEntry.name;
+          const found = await collectFilesFromEntry(webkitEntry);
+          entries.push(...found);
+        } else if (item.kind === "file") {
+          const f = item.getAsFile();
+          if (f) entries.push({ file: f, relPath: f.name });
+        }
+      }
+      if (entries.length) {
+        await loadFilesIntoGraph(entries, folderName);
+      }
+    });
+
+    /* =====================================================================
+       Global Keyboard Navigation & Desktop Type-to-Search
+       ===================================================================== */
+    window.addEventListener("keydown", e => {
+      // Ctrl+O / Cmd+O opens folder loader modal
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
+        e.preventDefault();
+        if (state.folderModalOpen) closeFolderModal();
+        else openFolderModal();
+        return;
+      }
+
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      // Never intercept typing when user is writing inside an input
+      const tag = e.target && e.target.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+
+      if (e.key === "Escape") {
+        if (state.folderModalOpen) { closeFolderModal(); return; }
+        // Step 1: Close open concept definition card -> returns directly to cached search if active
+        if (state.openCardId) { closeCard({ restoreSearch: true }); return; }
+        // Step 2: Clear cached search -> returns to default mindmap
+        if (state.searchQuery) { updateSearchState(""); return; }
+        return;
+      }
+
+      if (state.openCardId || state.folderModalOpen || state.isMobile) return;
+
+      if (e.key === "Backspace") {
+        if (state.searchQuery.length) {
+          e.preventDefault();
+          updateSearchState(state.searchQuery.slice(0, -1));
+        }
+        return;
+      }
+
+      if (e.key === "Enter" && state.searchQuery && state.searchResults.length) {
+        e.preventDefault();
+        const pick = state.searchResults[state.searchSelectedIdx] || state.searchResults[0];
+        if (pick) selectAndOpenFromSearch(pick.node.id);
+        return;
+      }
+
+      if ((e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === "Tab") && state.searchQuery && state.searchResults.length) {
+        e.preventDefault();
+        if (!state.searchNavActive) {
+          state.searchNavActive = true;
+          state.searchSelectedIdx = 0;
+        } else {
+          state.searchSelectedIdx = (state.searchSelectedIdx + 1) % state.searchResults.length;
+        }
+        updateSelectedSearchLabel();
+        return;
+      }
+
+      if ((e.key === "ArrowLeft" || e.key === "ArrowUp") && state.searchQuery && state.searchResults.length) {
+        e.preventDefault();
+        if (!state.searchNavActive) {
+          state.searchNavActive = true;
+          state.searchSelectedIdx = state.searchResults.length - 1;
+        } else {
+          state.searchSelectedIdx = (state.searchSelectedIdx - 1 + state.searchResults.length) % state.searchResults.length;
+        }
+        updateSelectedSearchLabel();
+        return;
+      }
+
+      // Single printable character triggers instant ambient search
+      if (e.key.length === 1) {
+        if (e.key === " " && !state.searchQuery) return;
+        e.preventDefault();
+        updateSearchState(state.searchQuery + e.key);
+      }
+    });
+
+    /* =====================================================================
+       Application Initialization
+       ===================================================================== */
+    async function initApp() {
+      resizeCanvases();
+      const loadedLocal = await tryAutoloadLocalFolder();
+      if (!loadedLocal) {
+        loadDataset({
+          themes: DEMO_THEMES,
+          concepts: DEMO_CONCEPTS,
+          frontier: DEMO_FRONTIER,
+          edges: DEMO_EDGES,
+          sourceName: "Ukázková sada · Genetika"
+        });
+      }
+      requestAnimationFrame(renderFrame);
+    }
+
+    window.addEventListener("resize", resizeCanvases);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", syncVisualViewport);
+      window.visualViewport.addEventListener("scroll", syncVisualViewport);
+    }
+    if (document.readyState === "complete") {
+      initApp();
+    } else {
+      window.addEventListener("load", initApp);
+    }
+  })();
+  </script>
+</body>
+</html>
