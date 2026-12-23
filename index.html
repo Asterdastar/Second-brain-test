@@ -2,7 +2,7 @@
 <html lang="cs">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Můj Mozek — Mapa znalostí</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -900,6 +900,10 @@
       padding-bottom: env(safe-area-inset-bottom, 0px);
     }
 
+    body.keyboard-open #mobileSearchDock {
+      padding-bottom: 0;
+    }
+
     body.mobile-mode.card-open #mobileSearchDock {
       pointer-events: none;
       opacity: 0;
@@ -931,6 +935,7 @@
       flex: 1 1 auto;
       min-width: 0;
       min-height: 50px;
+      margin: 0;
       border: 0;
       background: transparent;
       color: var(--ink-bright);
@@ -1556,6 +1561,11 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
     let vw = window.innerWidth;
     let vh = window.innerHeight;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let maxViewportHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    let lastViewportWidth = window.innerWidth;
+    let isSearchInputFocused = false;
+    let wasKeyboardShrunk = false;
+    let vvSyncTimers = [];
 
     function detectMobileMode() {
       const narrow = window.innerWidth <= 820;
@@ -1583,23 +1593,49 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
 
     /**
      * Tracks window.visualViewport so the bottom search dock and results sheet
-     * ride cleanly on top of the mobile software keyboard without overflow or gaps.
+     * sit flush on top of the mobile software keyboard with zero gap.
      */
     function syncVisualViewport() {
       const root = document.documentElement;
-      if (window.visualViewport) {
-        const vv = window.visualViewport;
-        root.style.setProperty("--vv-height", `${Math.round(vv.height)}px`);
-        root.style.setProperty("--vv-top", `${Math.round(vv.offsetTop)}px`);
-      } else {
-        root.style.setProperty("--vv-height", `${window.innerHeight}px`);
-        root.style.setProperty("--vv-top", "0px");
+      const vv = window.visualViewport;
+      const h = vv ? vv.height : window.innerHeight;
+      const top = vv ? vv.offsetTop : 0;
+
+      if (!isSearchInputFocused && h > maxViewportHeight) {
+        maxViewportHeight = h;
       }
+
+      const delta = maxViewportHeight - h;
+      if (delta > 100) {
+        wasKeyboardShrunk = true;
+      }
+
+      const dismissedWithoutBlur = wasKeyboardShrunk && delta <= 40;
+      const keyboardOpen = !dismissedWithoutBlur && (isSearchInputFocused || delta > 100);
+      document.body.classList.toggle("keyboard-open", keyboardOpen);
+
+      if (keyboardOpen && window.scrollY !== 0) {
+        window.scrollTo(0, 0);
+      }
+
+      root.style.setProperty("--vv-height", `${Math.ceil(h)}px`);
+      root.style.setProperty("--vv-top", `${Math.floor(top)}px`);
+
       if (state.isMobile && state.searchQuery && !state.openCardId) {
         requestAnimationFrame(() => {
           mobileSearchList.scrollTop = mobileSearchList.scrollHeight;
         });
       }
+    }
+
+    function scheduleViewportSync() {
+      vvSyncTimers.forEach(clearTimeout);
+      vvSyncTimers = [];
+      syncVisualViewport();
+      requestAnimationFrame(syncVisualViewport);
+      [60, 150, 300, 480].forEach(ms => {
+        vvSyncTimers.push(setTimeout(syncVisualViewport, ms));
+      });
     }
 
     function wakePhysics(energy = 1.0) {
@@ -2066,6 +2102,12 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
       vw = window.innerWidth;
       vh = window.innerHeight;
       dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      if (vw !== lastViewportWidth) {
+        lastViewportWidth = vw;
+        maxViewportHeight = window.visualViewport ? window.visualViewport.height : vh;
+        wasKeyboardShrunk = false;
+      }
 
       [edgesCanvas, nodesCanvas].forEach(c => {
         c.width = Math.round(vw * dpr);
@@ -3176,6 +3218,18 @@ Enzym prodlužující řetězec DNA ve směru 5'→3'.
     }
 
     // Mobile search bar & bottom-up list listeners
+    mobileSearchInput.addEventListener("focus", () => {
+      isSearchInputFocused = true;
+      wasKeyboardShrunk = false;
+      scheduleViewportSync();
+    });
+
+    mobileSearchInput.addEventListener("blur", () => {
+      isSearchInputFocused = false;
+      wasKeyboardShrunk = false;
+      scheduleViewportSync();
+    });
+
     mobileSearchInput.addEventListener("input", () => {
       updateSearchState(mobileSearchInput.value);
     });
