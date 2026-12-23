@@ -1,4 +1,3 @@
-
 <!doctype html>
 <html lang="cs">
 <head>
@@ -642,8 +641,51 @@
     }
 
     /* =====================================================================
-       LAYER 6 (z-index: 60): Drop Zone & Hidden Folder Modal (Ctrl+O)
+       LAYER 6 (z-index: 60): Drop Zone, Diagnostic Banner & Modal (Ctrl+O)
        ===================================================================== */
+    #loadErrorBanner {
+      display: none;
+      position: fixed;
+      top: calc(10px + env(safe-area-inset-top, 0px));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 55;
+      width: min(520px, calc(100vw - 20px));
+      background: rgba(30, 25, 20, 0.96);
+      border: 1px solid var(--conflict-border);
+      border-left: 3px solid var(--conflict);
+      padding: 9px 11px;
+      align-items: center;
+      gap: 10px;
+      font: 400 11.5px/1.4 var(--font-mono);
+      color: var(--ink);
+      user-select: text;
+    }
+    #loadErrorBanner.visible {
+      display: flex;
+    }
+    .err-banner-msg {
+      flex: 1 1 auto;
+      min-width: 0;
+      word-break: break-word;
+    }
+    .err-banner-msg b {
+      color: var(--search-hl);
+    }
+    .err-banner-btn {
+      flex: none;
+      border: 1px solid var(--border);
+      background: var(--surface-inset);
+      color: var(--ink-bright);
+      padding: 6px 9px;
+      font: 500 10px/1 var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .err-banner-btn:active {
+      background: var(--surface-hover);
+    }
+
     #dropOverlay {
       position: fixed;
       inset: 14px;
@@ -1047,6 +1089,13 @@
     <article id="conceptCard" role="dialog" aria-modal="true"></article>
   </div>
 
+  <!-- LAYER 5.5: Diagnostic Banner (Shown ONLY if data.json fails on a real host) -->
+  <div id="loadErrorBanner" role="status" aria-live="polite">
+    <div class="err-banner-msg" id="loadErrorMsg"></div>
+    <button type="button" class="err-banner-btn" id="btnRetryAutoload">Znovu</button>
+    <button type="button" class="err-banner-btn" id="btnDismissError" aria-label="Zavřít">×</button>
+  </div>
+
   <!-- LAYER 6: Hidden Folder Input, Drag-Drop Frame & Modal (Ctrl+O) -->
   <input id="folderFallbackInput" type="file" webkitdirectory directory multiple style="display:none">
   <input id="jsonFileInput" type="file" accept=".json,application/json" style="display:none">
@@ -1204,7 +1253,6 @@
         byTheme[ti].push(id);
       }
 
-      // Intra-island web (realistic degree distribution with hubs)
       byTheme.forEach(list => {
         for (let i = 1; i < list.length; i++) {
           const hubIdx = i % 5 === 0 ? 0 : Math.max(0, i - 1 - (i % 3));
@@ -1215,7 +1263,6 @@
         }
       });
 
-      // Cross-island bridges between neighboring themes
       for (let t = 0; t < themes.length; t++) {
         const next = (t + 1) % themes.length;
         const skip = (t + 3) % themes.length;
@@ -1331,7 +1378,24 @@
       if (txt.startsWith("```")) {
         txt = txt.replace(/^```[^\r\n]*\r?\n/, "").replace(/\r?\n```(?:eof)?\s*$/, "").trim();
       }
-      return JSON.parse(txt);
+      try {
+        return JSON.parse(txt);
+      } catch (firstErr) {
+        const firstBrace = txt.indexOf("{");
+        const lastBrace = txt.lastIndexOf("}");
+        if (firstBrace !== -1 && lastBrace > firstBrace) {
+          const sliced = txt.slice(firstBrace, lastBrace + 1);
+          try {
+            return JSON.parse(sliced);
+          } catch (_) {
+            const noTrailingComma = sliced.replace(/,\s*([}\]])/g, "$1");
+            try {
+              return JSON.parse(noTrailingComma);
+            } catch (_) {}
+          }
+        }
+        throw firstErr;
+      }
     }
 
     function hexToRgba(hex, alpha) {
@@ -1439,6 +1503,11 @@
     const cardBackdrop = document.getElementById("cardBackdrop");
     const conceptCard = document.getElementById("conceptCard");
 
+    const loadErrorBanner = document.getElementById("loadErrorBanner");
+    const loadErrorMsg = document.getElementById("loadErrorMsg");
+    const btnRetryAutoload = document.getElementById("btnRetryAutoload");
+    const btnDismissError = document.getElementById("btnDismissError");
+
     const folderFallbackInput = document.getElementById("folderFallbackInput");
     const jsonFileInput = document.getElementById("jsonFileInput");
     const dropOverlay = document.getElementById("dropOverlay");
@@ -1452,6 +1521,15 @@
     const btnReloadFolder = document.getElementById("btnReloadFolder");
     const btnBenchmark1000 = document.getElementById("btnBenchmark1000");
     const btnResetDemo = document.getElementById("btnResetDemo");
+
+    function showLoadError(detail) {
+      loadErrorMsg.innerHTML = `<b>data.json se nenačetl:</b> ${esc(detail)}`;
+      loadErrorBanner.classList.add("visible");
+    }
+
+    function hideLoadError() {
+      loadErrorBanner.classList.remove("visible");
+    }
 
     /* =====================================================================
        Viewport, Mobile Detection & Physics Wake Helpers
@@ -1489,10 +1567,6 @@
       }
     }
 
-    /**
-     * Tracks window.visualViewport so the bottom search dock and results sheet
-     * sit flush on top of the mobile software keyboard with zero gap.
-     */
     function syncVisualViewport() {
       const root = document.documentElement;
       const vv = window.visualViewport;
@@ -1541,10 +1615,9 @@
     }
 
     /* =====================================================================
-       Graph Builder (Accepts Demo Data or Any Loaded Folder Dataset)
+       Graph Builder (Accepts Demo Data or Any Loaded JSON / Folder Dataset)
        ===================================================================== */
     function loadDataset({ themes = [], concepts = [], frontier = [], edges = [], images = new Map(), sourceName = "Vlastní složka" }) {
-      // Revoke old blob URLs cleanly
       customImages.forEach(url => {
         if (typeof url === "string" && url.startsWith("blob:")) {
           try { URL.revokeObjectURL(url); } catch (_) {}
@@ -1552,7 +1625,6 @@
       });
       customImages = images;
 
-      // Reset UI states
       closeCard({ restoreSearch: false });
       updateSearchState("");
       setHoveredNode(null);
@@ -1571,13 +1643,11 @@
       nodes = [];
       nodeMap = new Map();
 
-      // Count concepts per theme upfront so island radii scale to fit every child cleanly
       const perThemeTotals = new Map();
       activeConcepts.forEach(c => {
         perThemeTotals.set(c.theme, (perThemeTotals.get(c.theme) || 0) + 1);
       });
 
-      // 1. Create theme hub nodes first
       const tCount = Math.max(1, activeThemes.length);
       const totalConcepts = activeConcepts.length;
       const initR = Math.min(2600, 360 + tCount * 58 + Math.sqrt(totalConcepts) * 28);
@@ -1587,7 +1657,6 @@
         const x = typeof t.x === "number" ? t.x : (tCount === 1 ? WORLD_CX : WORLD_CX + Math.cos(ang) * initR);
         const y = typeof t.y === "number" ? t.y : (tCount === 1 ? WORLD_CY : WORLD_CY + Math.sin(ang) * initR * 0.88);
         const childCount = perThemeTotals.get(t.id) || 0;
-        // Single-ring radius for small islands; compact area-scaled radius for large islands (up to 100+ concepts)
         const islandRadius = childCount <= 12
           ? Math.max(115, (childCount * 92) / (2 * Math.PI) + 34)
           : Math.max(185, Math.sqrt(childCount) * 58 + 38);
@@ -1614,7 +1683,6 @@
         nodeMap.set(n.id, n);
       });
 
-      // 2. Pre-compute island-to-island affinity from edges so connected islands settle next to each other
       const conceptThemeLookup = new Map(activeConcepts.map(c => [c.id, c.theme]));
       const frontierIdSet = new Set(frontier.map(f => f.id));
       const islandPairWeight = new Map();
@@ -1644,7 +1712,6 @@
         if (a && b) islandLinks.push({ a, b, weight });
       });
 
-      // Macro-settle theme hubs first so logically related islands sit adjacent with generous sea channels
       const themeNodes = nodes.filter(n => n.kind === "theme");
       const allThemesPositioned = themeNodes.length > 0 && themeNodes.every(t => typeof t.x === "number" && typeof t._presetCoords === "boolean" && t._presetCoords);
       if (themeNodes.length > 2 && !allThemesPositioned) {
@@ -1700,7 +1767,6 @@
         themeNodes.forEach(t => { t.vx = 0; t.vy = 0; });
       }
 
-      // 3. Seed concepts around their theme hub (ring for small themes, phyllotaxis spiral for large themes)
       const perThemeCounter = new Map();
       const GOLDEN_ANGLE = 2.399963229728653;
       let presetCoordCount = 0;
@@ -1718,7 +1784,6 @@
           const baseRad = thNode ? thNode.innerRange : 135;
           rad = baseRad + (idxInTh % 2) * 24;
         } else {
-          // Phyllotaxis constellation packs 20-200+ concepts evenly without creating hollow rings
           ang = idxInTh * GOLDEN_ANGLE;
           const maxR = thNode ? thNode.innerRange : 280;
           rad = 64 + Math.sqrt((idxInTh + 0.5) / totalInTh) * Math.max(80, maxR - 46);
@@ -1750,7 +1815,6 @@
         nodeMap.set(n.id, n);
       });
 
-      // 4. Create frontier (potential) nodes — placed initially on the outer perimeter belt
       frontier.forEach((f, idx) => {
         const ang = (idx / Math.max(1, frontier.length)) * Math.PI * 2 - Math.PI / 2;
         const n = {
@@ -1773,14 +1837,12 @@
         nodeMap.set(n.id, n);
       });
 
-      // 5. Build adjacency list and deduplicated links
       adj = new Map();
       nodes.forEach(n => adj.set(n.id, []));
       links = [];
       const seenPair = new Set();
       const externalIslandsByNode = new Map();
 
-      // Explicit concept/frontier edges
       edges.forEach(([aId, bId, why]) => {
         if (!aId || !bId || aId === bId) return;
         const a = nodeMap.get(aId);
@@ -1813,7 +1875,6 @@
         }
       });
 
-      // Structural theme -> concept spokes
       activeConcepts.forEach(c => {
         const th = nodeMap.get(c.theme);
         const cn = nodeMap.get(c.id);
@@ -1832,7 +1893,6 @@
         cn.degree++;
       });
 
-      // Scale radius, gravitational hubMass, bridge weight, fixed buffer & pre-computed search index
       const densityScale = totalConcepts > 250 ? Math.max(0.72, 1 - (totalConcepts - 250) / 2400) : 1.0;
 
       nodes.forEach(n => {
@@ -1850,7 +1910,6 @@
           n.innerRange = (72 + Math.min(22, n.degree * 1.8)) * densityScale;
         }
 
-        // Pre-normalize searchable text ONCE on load for sub-millisecond search across 1,000+ entries
         const thLabel = n.theme ? (themeMap.get(n.theme)?.label || "") : "";
         n._sTitle = normalize(n.title);
         n._sEnAlias = normalize([n.en || "", ...(n.aliases || [])].join(" "));
@@ -1858,7 +1917,6 @@
         n._sExtra = normalize([...(n.facts || []), ...(n.predmet || []), thLabel].join(" "));
       });
 
-      // Align each frontier node on the outer ring directly facing its connected island(s)
       let maxCore = 520;
       nodes.forEach(n => {
         if (n.kind !== "frontier") {
@@ -1888,7 +1946,6 @@
         }
       });
 
-      // Pre-settle islands & outer frontier ring fast via O(N) spatial grid before first paint
       coreCx = WORLD_CX;
       coreCy = WORLD_CY;
       baseCoreRadius = coreRadius;
@@ -1987,10 +2044,6 @@
       requestAnimationFrame(tick);
     }
 
-    /**
-     * Keeps the node network gently anchored around screen center when zoomed out,
-     * while still letting users freely pan to inspect edge islands when zoomed in.
-     */
     function applyCameraCentering() {
       if (isPanning || isPinching || state.draggedNode || state.cameraAnimActive) return;
 
@@ -2050,7 +2103,6 @@
       detectMobileMode();
       syncVisualViewport();
 
-      // Keep graph centered on resize
       const b = getGraphBounds();
       const usableH = state.isMobile ? Math.max(240, vh - 54) : vh;
       state.cam.x = vw / 2 - b.cx * state.cam.scale;
@@ -2076,7 +2128,7 @@
       let dx = b.x - a.x;
       let dy = b.y - a.y;
       let distSq = dx * dx + dy * dy;
-      if (distSq > 36100) return; // > 190px cutoff handled by grid cell size
+      if (distSq > 36100) return;
 
       if (distSq < 16) {
         dx = ((a.x + b.y) % 2 ? 1 : -1) * 4.5 + (Math.random() - 0.5) * 3;
@@ -2117,7 +2169,6 @@
       const dragged = state.draggedNode;
       const spacingScale = N > 250 ? Math.max(0.74, 1 - (N - 250) / 2400) : 1.0;
 
-      // Partition nodes cleanly by kind for multi-scale O(N) forces
       const themeList = [];
       const conceptList = [];
       const frontierList = [];
@@ -2177,7 +2228,6 @@
       const frontierMinRadius = coreRadius * 1.15;
       const frontierTargetRadius = coreRadius * 1.21;
 
-      // 1A. Theme-to-Theme separation (O(T^2), T is tiny even for 1,000+ concepts)
       const T = themeList.length;
       for (let i = 0; i < T; i++) {
         const a = themeList[i];
@@ -2203,7 +2253,6 @@
         }
       }
 
-      // 1B. Concept-to-Theme island wall (keeps concepts outside foreign islands and off own hub center)
       const C = conceptList.length;
       for (let i = 0; i < C; i++) {
         const c = conceptList[i];
@@ -2230,7 +2279,6 @@
         }
       }
 
-      // 1C. Local Concept-to-Concept separation via O(N) Spatial Hash Grid
       let poolIdx = 0;
       spatialActiveKeys.length = 0;
       for (let i = 0; i < C; i++) {
@@ -2253,13 +2301,11 @@
       for (let k = 0; k < spatialActiveKeys.length; k++) {
         const cellA = spatialGrid.get(spatialActiveKeys[k]);
         const lenA = cellA.length;
-        // Same-cell pairs
         for (let i = 0; i < lenA; i++) {
           for (let j = i + 1; j < lenA; j++) {
             applyLocalConceptRepulsion(cellA[i], cellA[j], spacingScale, dragged);
           }
         }
-        // Forward half-neighborhood cells (visits every adjacent pair exactly once)
         const gx = cellA._gx;
         const gy = cellA._gy;
         for (let o = 0; o < 4; o++) {
@@ -2275,7 +2321,6 @@
       }
       spatialGrid.clear();
 
-      // 1D. Frontier-to-Frontier angular ring clearance
       const F = frontierList.length;
       const minFrontierGap = Math.max(190, (frontierTargetRadius * 2 * Math.PI) / Math.max(10, F * 1.55));
       for (let i = 0; i < F; i++) {
@@ -2296,7 +2341,6 @@
         }
       }
 
-      // 2. Macro attraction between connected island hubs (logical neighborhood clustering)
       for (let i = 0; i < islandLinks.length; i++) {
         const { a, b, weight } = islandLinks[i];
         const dx = b.x - a.x;
@@ -2319,7 +2363,6 @@
         if (b !== dragged) { b.vx -= fx * wB; b.vy -= fy * wB; }
       }
 
-      // 3. Spring attraction along threads (gentle cross-island pull avoids squashing islands)
       for (let i = 0; i < links.length; i++) {
         const l = links[i];
         const a = l.source;
@@ -2374,7 +2417,6 @@
         if (b !== dragged) { b.vx -= fx * wB; b.vy -= fy * wB; }
       }
 
-      // 4. Outer ring constraint & angular island-tracking for potential (frontier) notes
       for (let i = 0; i < F; i++) {
         const n = frontierList[i];
         if (n === dragged) continue;
@@ -2420,7 +2462,6 @@
         }
       }
 
-      // 5. Gentle global gravity keeps the main archipelago centered + track kinetic energy
       let maxVel = 0;
       for (let i = 0; i < N; i++) {
         const n = nodes[i];
@@ -2567,7 +2608,6 @@
 
       ctx.globalAlpha = alpha;
 
-      // Batch solid filled dots per theme color (at most ~16 fill calls even for 1,000+ nodes)
       byColor.forEach((group, color) => {
         ctx.beginPath();
         ctx.fillStyle = color;
@@ -2580,7 +2620,6 @@
         ctx.fill();
       });
 
-      // Batch conflict rings
       if (conflictList.length) {
         ctx.beginPath();
         ctx.strokeStyle = "#b87a44";
@@ -2594,7 +2633,6 @@
         ctx.stroke();
       }
 
-      // Batch frontier dashed circles
       if (frontierList.length) {
         ctx.beginPath();
         ctx.fillStyle = "#151619";
@@ -2669,7 +2707,6 @@
       const activeNode = state.draggedNode || state.hoveredNode;
       const pad = 44;
 
-      // Subtle architectural hairline ring marking the outer potential-notes belt
       if (!searching && nodes.some(n => n.kind === "frontier")) {
         const ringCx = coreCx * s + cx;
         const ringCy = coreCy * s + cy;
@@ -2683,7 +2720,6 @@
         edgesCtx.setLineDash([]);
       }
 
-      // LAYER 1 (#edgesCanvas): Batched & frustum-culled edges (skipped on mobile search)
       if (!mobileSearching) {
         if (desktopSearching) {
           const bBoth = [], bOne = [], bBg = [], bFr = [];
@@ -2742,7 +2778,6 @@
         }
       }
 
-      // NODES SPLIT ACROSS LAYER 1 (dimmed) AND LAYER 3 (crisp foreground), Frustum-Culled & Batched
       const selectedId = (searchVisible && state.searchNavActive)
         ? state.searchResults[state.searchSelectedIdx]?.node.id
         : null;
@@ -2793,7 +2828,6 @@
         }
       }
 
-      // LAYER 4 (#labelsLayer): Position Hover Label or Desktop Search Oval Labels
       if (!searching && !state.isMobile && state.hoveredNode && !state.openCardId) {
         const hn = state.hoveredNode;
         const clampedX = Math.max(110, Math.min(vw - 110, hn.screenX));
@@ -2877,7 +2911,6 @@
       edgesCanvas.setPointerCapture(e.pointerId);
       state.cameraAnimActive = false;
 
-      // Two fingers active -> switch smoothly into pinch-to-zoom
       if (activePointers.size === 2) {
         isPanning = false;
         state.draggedNode = null;
@@ -3001,7 +3034,6 @@
     edgesCanvas.addEventListener("pointerup", endPointer);
     edgesCanvas.addEventListener("pointercancel", endPointer);
 
-    // Wheel zoom: zooming in focuses cursor; zooming out smoothly pulls back to screen center
     edgesCanvas.addEventListener("wheel", e => {
       e.preventDefault();
       state.cameraAnimActive = false;
@@ -3104,7 +3136,6 @@
         : `${results.length} ${results.length === 1 ? "shoda" : (results.length < 5 ? "shody" : "shod")}`;
       mobileSearchMeta.textContent = `${countText} · nejlepší dole`;
 
-      // Reverse order: lowest % match at the top, highest % match right above the bottom search field
       const bottomUp = [...results].reverse();
       const lastIdx = bottomUp.length - 1;
 
@@ -3130,7 +3161,6 @@
           </button>`;
       }).join("");
 
-      // Snap scroll to the bottom so the highest % match sits immediately next to the thumb & search bar
       requestAnimationFrame(() => {
         mobileSearchList.scrollTop = mobileSearchList.scrollHeight;
       });
@@ -3172,10 +3202,6 @@
       });
     }
 
-    /**
-     * Places matched desktop search nodes on clean concentric oval(s) strictly outside
-     * the center query box, and resolves all label-to-label overlaps via AABB relaxation.
-     */
     function computeOvalTargets() {
       nodes.forEach(n => {
         n.ovalTargetX = null;
@@ -3261,11 +3287,9 @@
         y2: cy + boxHalfH
       };
 
-      // Iterative AABB collision solver prevents any two labels or the center word from overlapping
       for (let iter = 0; iter < 70; iter++) {
         let moved = false;
 
-        // 1. Pairwise label-box separation
         for (let i = 0; i < items.length; i++) {
           const a = items[i];
           const ba = getCombinedBox(a);
@@ -3292,7 +3316,6 @@
           }
         }
 
-        // 2. Push outside central search word box and clamp inside viewport
         for (let i = 0; i < items.length; i++) {
           const it = items[i];
           it.labelAbove = it.y < cy;
@@ -3369,10 +3392,6 @@
       }
     }
 
-    /**
-     * Opens a concept directly from search while PRESERVING the search query in memory,
-     * so closing the card returns straight back to the active search.
-     */
     function selectAndOpenFromSearch(id) {
       if (document.activeElement === mobileSearchInput) {
         mobileSearchInput.blur();
@@ -3380,7 +3399,6 @@
       openCard(id, { pushHistory: false, panCamera: false });
     }
 
-    // Mobile search bar & bottom-up list listeners
     mobileSearchInput.addEventListener("focus", () => {
       isSearchInputFocused = true;
       wasKeyboardShrunk = false;
@@ -3472,7 +3490,6 @@
           </svg>`;
       }
 
-      // Horizontal bar chart scales cleanly for 2..12 items without overlapping x-axis labels
       const rowH = 24;
       const w = 340;
       const h = Math.max(76, items.length * rowH + 14);
@@ -3597,7 +3614,6 @@
         return;
       }
 
-      // Standard Concept Card
       const theme = themeMap.get(n.theme);
       const subjectsHtml = (n.predmet || []).map(p => `<div class="meta-subject-cell">${esc(p)}</div>`).join("");
       const aliasLine = [n.en, ...(n.aliases || [])].filter(Boolean).join(" · ");
@@ -3980,7 +3996,6 @@
       const imgMatch = body.match(/!\[\[([^\]]+)\]\]/);
       if (!media && imgMatch) media = imgMatch[1].split("|")[0].trim();
 
-      // Extract [[Target]] or [[Target|reason]] wikilinks
       const linkRe = /(?<!!)\[\[([^\]]+)\]\]/g;
       let lm;
       while ((lm = linkRe.exec(body)) !== null) {
@@ -4142,6 +4157,7 @@
       if (mdRecords.length) {
         const ds = buildDatasetFromParsedRecords(mdRecords, imagesMap, `${folderName} · ${mdRecords.length} pojmů`);
         state.lastLoadLog = "";
+        hideLoadError();
         loadDataset(ds);
         folderModalStatus.textContent = `Načteno ${mdRecords.length} pojmů ze složky „${folderName}“.`;
         closeFolderModal();
@@ -4150,6 +4166,7 @@
         if (normalized) {
           normalized.images = imagesMap;
           state.lastLoadLog = "";
+          hideLoadError();
           loadDataset(normalized);
           folderModalStatus.textContent = `Načten externí JSON (${normalized.concepts.length} pojmů).`;
           closeFolderModal();
@@ -4225,8 +4242,8 @@
     async function tryAutoloadExternalData() {
       const log = [];
       state.lastLoadLog = "";
+      hideLoadError();
 
-      // Optional instant stress-test via URL query: ?benchmark=1000
       const params = new URLSearchParams(window.location.search);
       const benchCount = parseInt(params.get("benchmark") || "", 10);
       if (Number.isFinite(benchCount) && benchCount >= 50) {
@@ -4234,68 +4251,101 @@
         return true;
       }
 
-      if (location.protocol === "file:") {
-        state.lastLoadLog = "Spuštěno přes file:// — prohlížeč blokuje automatické načtení data.json. Přetáhni data.json na plátno, použij Ctrl+O, nebo otevři přes GitHub Pages.";
-        console.warn("[Můj Mozek]", state.lastLoadLog);
+      const isRealWebHost = (location.protocol === "http:" || location.protocol === "https:") && !!location.hostname;
+      if (!isRealWebHost) {
+        if (location.protocol === "file:") {
+          state.lastLoadLog = "Spuštěno přes file:// — prohlížeč blokuje automatické načtení data.json. Přetáhni data.json na plátno, použij Ctrl+O, nebo otevři přes GitHub Pages.";
+          console.warn("[Můj Mozek]", state.lastLoadLog);
+        }
         return false;
       }
 
-      // 1. Try external JSON files (query ?data=... first, then default filenames)
-      const customPath = params.get("data");
-      const jsonCandidates = [];
-      if (customPath && /^[a-zA-Z0-9_./-]+$/.test(customPath) && !customPath.includes("..")) {
-        jsonCandidates.push(customPath);
+      // Compute clean directory base even if the URL lacks a trailing slash
+      let dirPath = location.pathname || "/";
+      if (/\.[a-z0-9]+$/i.test(dirPath)) {
+        dirPath = dirPath.slice(0, dirPath.lastIndexOf("/") + 1);
+      } else if (!dirPath.endsWith("/")) {
+        dirPath += "/";
       }
-      jsonCandidates.push("./data.json", "./Data.json", "./info.json", "./pojmy/data.json");
 
-      for (const url of jsonCandidates) {
+      const customPath = params.get("data");
+      const rawCandidates = [];
+      if (customPath && /^[a-zA-Z0-9_./-]+$/.test(customPath) && !customPath.includes("..")) {
+        rawCandidates.push(customPath);
+      }
+      rawCandidates.push(`${dirPath}data.json`, "./data.json", `${dirPath}Data.json`, `${dirPath}info.json`, "./pojmy/data.json");
+
+      const seenUrls = new Set();
+      const jsonCandidates = [];
+      for (const candidate of rawCandidates) {
+        try {
+          const resolved = new URL(candidate, location.href).href;
+          if (!seenUrls.has(resolved)) {
+            seenUrls.add(resolved);
+            jsonCandidates.push({ label: candidate, href: resolved });
+          }
+        } catch (_) {}
+      }
+
+      const cacheBust = Date.now();
+      for (const { label, href } of jsonCandidates) {
+        const sep = href.includes("?") ? "&" : "?";
+        const fetchUrl = `${href}${sep}_=${cacheBust}`;
         let parsed = null;
         try {
-          const res = await fetch(url, { cache: "no-store" });
+          const res = await fetch(fetchUrl, { cache: "no-store" });
           if (!res.ok) {
-            log.push(`${url} → HTTP ${res.status}`);
+            log.push(`${label} → HTTP ${res.status}`);
             continue;
           }
           const rawText = await res.text();
           try {
             parsed = parseJsonSafe(rawText);
           } catch (parseErr) {
-            log.push(`${url} → neplatný JSON (${parseErr.message})`);
-            console.error("[Můj Mozek] Chyba syntaxe JSON v", url, parseErr);
+            log.push(`${label} → chyba syntaxe JSON (${parseErr.message})`);
+            console.error("[Můj Mozek] Chyba syntaxe JSON v", label, parseErr);
             continue;
           }
         } catch (netErr) {
-          log.push(`${url} → ${netErr?.message || "chyba sítě"}`);
-          console.error("[Můj Mozek] Chyba při stahování", url, netErr);
+          log.push(`${label} → ${netErr?.message || "chyba sítě"}`);
+          console.error("[Můj Mozek] Chyba při stahování", label, netErr);
           continue;
         }
 
-        const ds = normalizeJsonDataset(parsed, url.replace(/^\.\//, ""));
+        const ds = normalizeJsonDataset(parsed, label.split("/").pop() || "data.json");
         if (!ds) {
-          log.push(`${url} → chybí pole "concepts"`);
+          log.push(`${label} → chybí pole "concepts"`);
           continue;
         }
 
-        loadDataset(ds);
-        return true;
+        try {
+          loadDataset(ds);
+          hideLoadError();
+          return true;
+        } catch (renderErr) {
+          log.push(`${label} → chyba zpracování (${renderErr.message})`);
+          console.error("[Můj Mozek] Chyba při sestavení mapy:", renderErr);
+          continue;
+        }
       }
 
-      // 2. Fallback: check Obsidian Markdown manifest in ./pojmy/index.json
+      // Fallback: check Obsidian Markdown manifest in ./pojmy/index.json
       try {
-        const res = await fetch("./pojmy/index.json", { cache: "no-store" });
+        const res = await fetch(`${dirPath}pojmy/index.json?_=${cacheBust}`, { cache: "no-store" });
         if (res.ok) {
           const manifest = parseJsonSafe(await res.text());
           const fileList = Array.isArray(manifest) ? manifest : (Array.isArray(manifest.files) ? manifest.files : []);
           if (fileList.length) {
             const records = [];
             for (const rel of fileList) {
-              const fRes = await fetch(`./pojmy/${rel}`, { cache: "no-store" });
+              const fRes = await fetch(`${dirPath}pojmy/${rel}`, { cache: "no-store" });
               if (!fRes.ok) continue;
               const txt = await fRes.text();
               records.push(parseMarkdownConcept(txt, rel));
             }
             if (records.length) {
               loadDataset(buildDatasetFromParsedRecords(records, new Map(), `./pojmy/ · ${records.length} pojmů`));
+              hideLoadError();
               return true;
             }
           }
@@ -4303,23 +4353,33 @@
       } catch (_) {}
 
       if (log.length) {
-        state.lastLoadLog = `Nenalezeno / chyba: ${log.slice(0, 3).join(" | ")}`;
+        const primaryError = log.find(line => line.includes("chyba syntaxe") || line.includes("chybí pole") || line.includes("chyba zpracování")) || log[0];
+        state.lastLoadLog = log.slice(0, 3).join(" | ");
         console.warn("[Můj Mozek]", state.lastLoadLog);
+        showLoadError(primaryError);
       }
       return false;
     }
 
-    // Folder Modal & File Input Event Listeners
+    btnDismissError.addEventListener("click", hideLoadError);
+    btnRetryAutoload.addEventListener("click", async () => {
+      btnRetryAutoload.textContent = "...";
+      await tryAutoloadExternalData();
+      btnRetryAutoload.textContent = "Znovu";
+    });
+
     btnCloseFolderModal.addEventListener("click", closeFolderModal);
     folderModalBackdrop.addEventListener("click", closeFolderModal);
     btnBenchmark1000.addEventListener("click", () => {
       state.folderHandle = null;
       state.lastLoadLog = "";
+      hideLoadError();
       loadDataset(generateBenchmarkDataset(1000));
       closeFolderModal();
     });
     btnResetDemo.addEventListener("click", () => {
       state.folderHandle = null;
+      hideLoadError();
       loadDataset({
         themes: DEMO_THEMES,
         concepts: DEMO_CONCEPTS,
@@ -4378,7 +4438,6 @@
       await loadFilesIntoGraph(entries, rootName);
     });
 
-    // Global Drag & Drop Folder Support
     let dragDepth = 0;
     window.addEventListener("dragenter", e => {
       if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes("Files")) return;
@@ -4422,7 +4481,6 @@
        Global Keyboard Navigation & Desktop Type-to-Search
        ===================================================================== */
     window.addEventListener("keydown", e => {
-      // Ctrl+O / Cmd+O opens folder loader modal
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
         e.preventDefault();
         if (state.folderModalOpen) closeFolderModal();
@@ -4432,15 +4490,12 @@
 
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-      // Never intercept typing when user is writing inside an input
       const tag = e.target && e.target.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") return;
 
       if (e.key === "Escape") {
         if (state.folderModalOpen) { closeFolderModal(); return; }
-        // Step 1: Close open concept definition card -> returns directly to cached search if active
         if (state.openCardId) { closeCard({ restoreSearch: true }); return; }
-        // Step 2: Clear cached search -> returns to default mindmap
         if (state.searchQuery) { updateSearchState(""); return; }
         return;
       }
@@ -4486,7 +4541,6 @@
         return;
       }
 
-      // Single printable character triggers instant ambient search
       if (e.key.length === 1) {
         if (e.key === " " && !state.searchQuery) return;
         e.preventDefault();
