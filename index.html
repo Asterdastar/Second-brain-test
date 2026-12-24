@@ -231,9 +231,10 @@
     #searchLabelsContainer .graph-label {
       pointer-events: auto;
       cursor: pointer;
-      transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+      transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
     }
-    #searchLabelsContainer .graph-label:hover {
+    #searchLabelsContainer .graph-label:hover,
+    #searchLabelsContainer .graph-label.is-hovered {
       background: var(--surface-hover);
       border-color: var(--border-strong);
       color: var(--ink-bright);
@@ -1087,7 +1088,7 @@
   </style>
 </head>
 <body>
-  <!-- LAYER 1: Edges & Dimmed Background Nodes Canvas -->
+  <!-- LAYER 1: Edges & Dimmed Non-Matching Dots -->
   <canvas id="edgesCanvas" aria-label="Interaktivní mapa znalostí"></canvas>
 
   <!-- LAYER 2: Ambient Type-to-Search Overlay (Above Edges, Below Lit Nodes) -->
@@ -1627,6 +1628,7 @@
     let islandLinks = [];
     let bridgeLinks = [];
     let themeCenters = [];
+    let themeSubjectMap = new Map();
     let adj = new Map();
     let customImages = new Map();
     let coreRadius = 600;
@@ -1649,6 +1651,9 @@
       searchMatches: [],
       searchMatchSet: new Set(),
       searchSelectedIdx: 0,
+      searchHoveredId: null,
+      searchSlots: new Map(),
+      searchAnimActive: false,
       semanticDebounceTimer: null,
       semanticQueryNonce: 0,
       folderModalOpen: false,
@@ -2139,10 +2144,17 @@
           isFrontier: false,
           x: WORLD_CX,
           y: WORLD_CY,
+          dispX: WORLD_CX,
+          dispY: WORLD_CY,
+          dispVx: 0,
+          dispVy: 0,
+          _pullT: 0,
+          _pullActive: false,
           vx: 0,
           vy: 0,
           r: 6,
           degree: 0,
+          crossSubjectThemes: [],
           _searchTitle: normalize(c.title || id),
           _searchAlt: normalize([c.en || "", ...aliases].join(" ")),
           _searchBody: normalize([c.def || c.definition || "", ...facts, th.label, ...predmet].join(" "))
@@ -2187,10 +2199,17 @@
           isFrontier: true,
           x: WORLD_CX,
           y: WORLD_CY,
+          dispX: WORLD_CX,
+          dispY: WORLD_CY,
+          dispVx: 0,
+          dispVy: 0,
+          _pullT: 0,
+          _pullActive: false,
           vx: 0,
           vy: 0,
           r: 5.5,
           degree: 0,
+          crossSubjectThemes: [],
           _searchTitle: normalize(f.title || id),
           _searchAlt: normalize([f.en || "", ...(Array.isArray(f.aliases) ? f.aliases : [])].join(" ")),
           _searchBody: normalize(f.why || f.def || "")
@@ -2207,6 +2226,28 @@
         } else if (e && e.source && e.target) {
           edgeList.push([String(e.source), String(e.target), String(e.why || e.label || "")]);
         }
+      });
+
+      // Infer primary subject (predmet) for each theme so cross-subject physics can distinguish disciplines
+      themeSubjectMap = new Map();
+      const subjVotes = new Map();
+      activeConcepts.forEach(c => {
+        const p = (c.predmet && c.predmet[0]) ? normalize(c.predmet[0]) : "";
+        if (!p) return;
+        let counts = subjVotes.get(c.theme);
+        if (!counts) { counts = new Map(); subjVotes.set(c.theme, counts); }
+        counts.set(p, (counts.get(p) || 0) + 1);
+      });
+      activeThemes.forEach(t => {
+        const counts = subjVotes.get(t.id);
+        let bestSubj = t.id;
+        let bestCnt = -1;
+        if (counts) {
+          for (const [subj, cnt] of counts.entries()) {
+            if (cnt > bestCnt) { bestCnt = cnt; bestSubj = subj; }
+          }
+        }
+        themeSubjectMap.set(t.id, bestSubj);
       });
 
       // Deduplicate undirected edges and populate adjacency map
@@ -2229,15 +2270,53 @@
         adj.get(bId).set(aId, why);
 
         const sameIsland = !a.isFrontier && !b.isFrontier && a.theme === b.theme;
-        const linkObj = { source: a, target: b, why, sameIsland };
+        const sameSubject = !a.isFrontier && !b.isFrontier && (
+          sameIsland || (themeSubjectMap.get(a.theme) === themeSubjectMap.get(b.theme))
+        );
+        const linkObj = { source: a, target: b, why, sameIsland, sameSubject };
         links.push(linkObj);
         if (sameIsland) islandLinks.push(linkObj);
         else bridgeLinks.push(linkObj);
       }
 
-      // Compute degrees
+      // Compute degrees and identify cross-subject boundary nodes ("hraniční" between disciplines)
+      const themesBySubject = new Map();
+      activeThemes.forEach(t => {
+        const s = themeSubjectMap.get(t.id);
+        if (!themesBySubject.has(s)) themesBySubject.set(s, []);
+        themesBySubject.get(s).push(t.id);
+      });
+
       nodes.forEach(n => {
-        n.degree = adj.get(n.id).size;
+        const nbMap = adj.get(n.id);
+        n.degree = nbMap.size;
+        if (n.isFrontier || !n.theme) {
+          n.crossSubjectThemes = [];
+          return;
+        }
+        const ownSubj = themeSubjectMap.get(n.theme);
+        const foreignSet = new Set();
+        // 1) Direct connections to nodes in another subject's theme
+        for (const nbId of nbMap.keys()) {
+          const nb = nodeMap.get(nbId);
+          if (!nb || nb.isFrontier || !nb.theme || nb.theme === n.theme) continue;
+          const nbSubj = themeSubjectMap.get(nb.theme);
+          if (nbSubj && nbSubj !== ownSubj) {
+            foreignSet.add(nb.theme);
+          }
+        }
+        // 2) Explicitly interdisciplinary nodes (e.g. ["biologie", "chemie"]) without a direct foreign link
+        if (foreignSet.size === 0 && Array.isArray(n.predmet) && n.predmet.length > 1) {
+          for (const rawP of n.predmet) {
+            const pNorm = normalize(rawP);
+            if (!pNorm || pNorm === ownSubj) continue;
+            const candidates = themesBySubject.get(pNorm);
+            if (candidates && candidates.length > 0) {
+              foreignSet.add(candidates[0]);
+            }
+          }
+        }
+        n.crossSubjectThemes = Array.from(foreignSet);
       });
 
       // Drop themes with zero concepts
@@ -2374,6 +2453,19 @@
       }
       resolveCollisions(4);
 
+      // Sync visual search display coordinates to settled map coordinates
+      for (let i = 0; i < nodes.length; i++) {
+        nodes[i].dispX = nodes[i].x;
+        nodes[i].dispY = nodes[i].y;
+        nodes[i].dispVx = 0;
+        nodes[i].dispVy = 0;
+        nodes[i]._pullT = 0;
+        nodes[i]._pullActive = false;
+      }
+      state.searchSlots.clear();
+      state.searchHoveredId = null;
+      state.searchAnimActive = false;
+
       // Keep strong Obsidian-style tension live until initial equilibrium truly settles
       state.simAlpha = 0.52;
       state.simAlphaTarget = 0;
@@ -2452,18 +2544,22 @@
 
       // Macro-relaxation for compact, organic, non-overlapping archipelago
       for (let iter = 0; iter < 85; iter++) {
-        // Pairwise separation + mild centering
+        // Pairwise separation + mild centering (wider breathing room between distinct subjects)
         for (let i = 0; i < T; i++) {
           const a = themeCenters[i];
+          const subjA = themeSubjectMap.get(a.id);
           a.vx += (WORLD_CX - a.x) * 0.016;
           a.vy += (WORLD_CY - a.y) * 0.016;
 
           for (let j = i + 1; j < T; j++) {
             const b = themeCenters[j];
+            const sameSubj = subjA && subjA === themeSubjectMap.get(b.id);
             const dx = b.x - a.x;
             const dy = b.y - a.y;
             const dist = Math.hypot(dx, dy) || 0.01;
-            const minSep = (a.r + b.r) * 1.12 + (dense ? 20 : 28);
+            const sepFactor = sameSubj ? 1.10 : 1.26;
+            const extraPad = sameSubj ? (dense ? 18 : 26) : (dense ? 36 : 52);
+            const minSep = (a.r + b.r) * sepFactor + extraPad;
             if (dist < minSep) {
               const push = ((minSep - dist) / dist) * 0.34;
               const fx = dx * push;
@@ -2474,17 +2570,19 @@
           }
         }
 
-        // Pull connected themes gently closer
+        // Pull connected themes gently closer (softer pull across different subjects)
         for (const [key, w] of crossWeights.entries()) {
           const [ia, ib] = key.split(":").map(Number);
           const a = themeCenters[ia];
           const b = themeCenters[ib];
+          const sameSubj = themeSubjectMap.get(a.id) === themeSubjectMap.get(b.id);
           const dx = b.x - a.x;
           const dy = b.y - a.y;
           const dist = Math.hypot(dx, dy) || 1;
-          const target = (a.r + b.r) * 1.2 + 24;
+          const target = (a.r + b.r) * (sameSubj ? 1.18 : 1.38) + (sameSubj ? 22 : 46);
           if (dist > target) {
-            const pull = Math.min(0.06, 0.008 * Math.log1p(w)) * ((dist - target) / dist);
+            const pullStrength = sameSubj ? 0.0085 : 0.0042;
+            const pull = Math.min(sameSubj ? 0.06 : 0.032, pullStrength * Math.log1p(w)) * ((dist - target) / dist);
             const fx = dx * pull;
             const fy = dy * pull;
             a.vx += fx; a.vy += fy;
@@ -2493,42 +2591,89 @@
         }
 
         for (let i = 0; i < T; i++) {
-          const a = themeCenters[i];
-          a.vx *= 0.72;
-          a.vy *= 0.72;
-          a.x += a.vx;
-          a.y += a.vy;
+          const tc = themeCenters[i];
+          tc.vx *= 0.72;
+          tc.vy *= 0.72;
+          tc.x += tc.vx;
+          tc.y += tc.vy;
         }
-      }
-
-      // Re-center centroid at WORLD_CX, WORLD_CY
-      let cx = 0, cy = 0;
-      for (const tc of themeCenters) { cx += tc.x; cy += tc.y; }
-      cx /= T; cy /= T;
-      for (const tc of themeCenters) {
-        tc.x += WORLD_CX - cx;
-        tc.y += WORLD_CY - cy;
       }
     }
 
-    function fitCameraToGraph(animate = false) {
-      if (nodes.length === 0) return;
+    function getGraphBounds() {
+      if (nodes.length === 0) {
+        return {
+          minX: WORLD_CX - 200, maxX: WORLD_CX + 200,
+          minY: WORLD_CY - 200, maxY: WORLD_CY + 200,
+          cx: WORLD_CX, cy: WORLD_CY, spanW: 400, spanH: 400
+        };
+      }
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-      for (const n of nodes) {
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
         if (n.x - n.r < minX) minX = n.x - n.r;
         if (n.x + n.r > maxX) maxX = n.x + n.r;
         if (n.y - n.r < minY) minY = n.y - n.r;
         if (n.y + n.r > maxY) maxY = n.y + n.r;
       }
-      const spanW = Math.max(240, maxX - minX);
-      const spanH = Math.max(240, maxY - minY);
+      return {
+        minX, maxX, minY, maxY,
+        cx: (minX + maxX) * 0.5,
+        cy: (minY + maxY) * 0.5,
+        spanW: Math.max(180, maxX - minX),
+        spanH: Math.max(180, maxY - minY)
+      };
+    }
+
+    function ensureCameraInBounds(animate = true) {
+      if (nodes.length === 0 || state.openCardId) return;
+      const b = getGraphBounds();
+      const s = Math.max(0.06, state.cam.scale);
+      const visW = viewW / s;
+      const visH = viewH / s;
+
+      // If the whole graph fits in view, smoothly return right to center; when zoomed in, keep graph on-screen
+      const maxOffX = Math.max(0, (b.spanW - visW * 0.85) * 0.5);
+      const maxOffY = Math.max(0, (b.spanH - visH * 0.85) * 0.5);
+
+      const targetX = Math.max(b.cx - maxOffX, Math.min(b.cx + maxOffX, state.cam.x));
+      const targetY = Math.max(b.cy - maxOffY, Math.min(b.cy + maxOffY, state.cam.y));
+
+      if (Math.hypot(targetX - state.cam.x, targetY - state.cam.y) > 1.5) {
+        if (animate) {
+          animateCameraTo(targetX, targetY, state.cam.scale);
+        } else {
+          state.cam.x = targetX;
+          state.cam.y = targetY;
+          requestRender();
+        }
+      }
+    }
+
+    function clampCameraOverscroll() {
+      if (nodes.length === 0) return;
+      const b = getGraphBounds();
+      const s = Math.max(0.06, state.cam.scale);
+      const visW = viewW / s;
+      const visH = viewH / s;
+      const softLimitX = Math.max(0, (b.spanW - visW * 0.85) * 0.5) + visW * 0.38;
+      const softLimitY = Math.max(0, (b.spanH - visH * 0.85) * 0.5) + visH * 0.38;
+      state.cam.x = Math.max(b.cx - softLimitX, Math.min(b.cx + softLimitX, state.cam.x));
+      state.cam.y = Math.max(b.cy - softLimitY, Math.min(b.cy + softLimitY, state.cam.y));
+    }
+
+    function fitCameraToGraph(animate = false) {
+      if (nodes.length === 0) return;
+      const b = getGraphBounds();
+      const spanW = Math.max(240, b.spanW);
+      const spanH = Math.max(240, b.spanH);
       const padX = state.isMobile ? 42 : 84;
       const padY = state.isMobile ? 110 : 84;
       const availW = Math.max(160, viewW - padX * 2);
       const availH = Math.max(160, viewH - padY * 2);
       const scale = Math.max(0.12, Math.min(1.35, Math.min(availW / spanW, availH / spanH)));
-      const cx = (minX + maxX) * 0.5;
-      const cy = (minY + maxY) * 0.5;
+      const cx = b.cx;
+      const cy = b.cy;
 
       if (animate) {
         animateCameraTo(cx, cy, scale);
@@ -2677,7 +2822,9 @@
 
       const dense = nLen > 350;
       const tcList = [];
-      for (const c of themeCentroids.values()) {
+      for (const [tid, c] of themeCentroids.entries()) {
+        c.id = tid;
+        c.subject = themeSubjectMap.get(tid) || tid;
         c.x = c.sx / c.count;
         c.y = c.sy / c.count;
         c.r = Math.max(46, Math.sqrt(c.count) * (dense ? 24 : 28));
@@ -2722,11 +2869,13 @@
               if (d2 < 0.01) d2 = 0.01;
 
               const dist = Math.sqrt(d2);
-              const t = 1 - dist / repRange;
-              const sameTheme = !a.isFrontier && !b.isFrontier && a.theme && a.theme === b.theme;
-              const chargeMult = sameTheme ? 0.68 : 1.25;
-              const charge = chargeStrength * chargeMult * (0.7 + (a.r + b.r) * 0.04);
-              const force = (charge / (d2 + 260)) * t * alpha;
+              const sameIsland = !a.isFrontier && !b.isFrontier && a.theme && a.theme === b.theme;
+              const sameSubj = !a.isFrontier && !b.isFrontier && a.theme && b.theme &&
+                (themeSubjectMap.get(a.theme) === themeSubjectMap.get(b.theme));
+              const falloff = 1 - dist / repRange;
+              const islandMul = sameIsland ? 0.58 : (sameSubj ? 1.05 : 1.38);
+              const sizeMul = 1 + ((a.r + b.r) / (maxNodeR * 2 || 1)) * 0.65;
+              const force = Math.min(18, (chargeStrength / (d2 + 120)) * falloff * islandMul * sizeMul * alpha);
               const fx = (dx / dist) * force;
               const fy = (dy / dist) * force;
 
@@ -2737,10 +2886,10 @@
         }
       }
 
-      // 2. Extra-strong intra-island spring links keep each island tightly bound
-      const kIsland = dense ? 0.22 : 0.28;
-      const islandGap = dense ? 11 : 14;
-      const islandClamp = dense ? 26 : 32;
+      // 2. Island links: strong, taut springs keeping each island tightly knit and reactive
+      const kIsland = dense ? 0.11 : 0.145;
+      const islandGap = dense ? 18 : 26;
+      const islandClamp = dense ? 20 : 26;
       for (let i = 0; i < islandLinks.length; i++) {
         const lk = islandLinks[i];
         const a = lk.source;
@@ -2756,10 +2905,12 @@
         if (b !== state.draggedNode) { b.vx -= fx; b.vy -= fy; }
       }
 
-      // 3. Moderate cross-island bridge links connect islands without tearing nodes out of them
-      const kBridge = dense ? 0.038 : 0.052;
-      const bridgeGap = dense ? 58 : 76;
-      const bridgeClamp = dense ? 16 : 18;
+      // 3. Bridge links: moderate inside the same subject, gentler across distinct subjects (biologie <-> chemie)
+      const kBridgeSame = dense ? 0.036 : 0.048;
+      const kBridgeDiff = dense ? 0.015 : 0.022;
+      const bridgeGapSame = dense ? 56 : 74;
+      const bridgeGapDiff = dense ? 92 : 118;
+      const bridgeClamp = dense ? 14 : 16;
       const kFrontier = dense ? 0.045 : 0.065;
       for (let i = 0; i < bridgeLinks.length; i++) {
         const lk = bridgeLinks[i];
@@ -2786,26 +2937,29 @@
           continue;
         }
 
-        const rest = a.r + b.r + bridgeGap;
-        const diff = Math.max(-bridgeClamp, Math.min(bridgeClamp, (dist - rest) * kBridge * alpha));
+        const kUse = lk.sameSubject ? kBridgeSame : kBridgeDiff;
+        const rest = a.r + b.r + (lk.sameSubject ? bridgeGapSame : bridgeGapDiff);
+        const diff = Math.max(-bridgeClamp, Math.min(bridgeClamp, (dist - rest) * kUse * alpha));
         const fx = nx * diff;
         const fy = ny * diff;
         if (a !== state.draggedNode) { a.vx += fx; a.vy += fy; }
         if (b !== state.draggedNode) { b.vx -= fx; b.vy -= fy; }
       }
 
-      // 3.5 Soft pairwise separation between live island centroids preserves clear, compact clusters
-      const islPad = dense ? 18 : 24;
+      // 3.5 Soft pairwise separation between live island centroids (clearer gap between distinct subjects)
+      const islPadSame = dense ? 16 : 22;
+      const islPadDiff = dense ? 38 : 54;
       for (let i = 0; i < tcList.length; i++) {
         const ta = tcList[i];
         for (let j = i + 1; j < tcList.length; j++) {
           const tb = tcList[j];
+          const sameSubj = ta.subject === tb.subject;
           const dx = tb.x - ta.x;
           const dy = tb.y - ta.y;
           const dist = Math.hypot(dx, dy) || 0.1;
-          const minSep = (ta.r + tb.r) * 1.08 + islPad;
+          const minSep = (ta.r + tb.r) * (sameSubj ? 1.06 : 1.22) + (sameSubj ? islPadSame : islPadDiff);
           if (dist < minSep) {
-            const push = Math.min(2.4, ((minSep - dist) / minSep) * 2.1) * alpha;
+            const push = Math.min(2.6, ((minSep - dist) / minSep) * (sameSubj ? 2.0 : 2.5)) * alpha;
             const fx = (dx / dist) * push;
             const fy = (dy / dist) * push;
             ta.sepX -= fx;
@@ -2816,7 +2970,7 @@
         }
       }
 
-      // 4. Live floating island cohesion + gentle center gravity (no fixed home anchors)
+      // 4. Live floating island cohesion + boundary seating for cross-subject nodes + gentle center gravity
       const kCohesion = dense ? 0.024 : 0.038;
       const cohesionClamp = dense ? 10 : 14;
       const kCenter = dense ? 0.0052 : 0.0072;
@@ -2831,14 +2985,44 @@
         }
 
         if (!n.isFrontier) {
-          // Continuously attract node toward its island's current floating center of mass
           const tc = n.theme ? themeCentroids.get(n.theme) : null;
           if (tc && tc.count > 1) {
-            const cdx = tc.x - n.x;
-            const cdy = tc.y - n.y;
+            let targetX = tc.x;
+            let targetY = tc.y;
+            let pullK = kCohesion;
+
+            // Seat interdisciplinary/boundary nodes along the border facing the connected subject(s)
+            if (n.crossSubjectThemes && n.crossSubjectThemes.length > 0) {
+              let fxSum = 0, fySum = 0, fCnt = 0;
+              for (let k = 0; k < n.crossSubjectThemes.length; k++) {
+                const other = themeCentroids.get(n.crossSubjectThemes[k]);
+                if (other) {
+                  fxSum += other.x;
+                  fySum += other.y;
+                  fCnt++;
+                }
+              }
+              if (fCnt > 0) {
+                const avgOx = fxSum / fCnt;
+                const avgOy = fySum / fCnt;
+                const bdx = avgOx - tc.x;
+                const bdy = avgOy - tc.y;
+                const bdist = Math.hypot(bdx, bdy);
+                if (bdist > 1) {
+                  // Sit cleanly on the outer border of home island facing the neighboring subject
+                  const borderDist = Math.min(bdist * 0.44, tc.r * 1.06 + 18);
+                  targetX = tc.x + (bdx / bdist) * borderDist;
+                  targetY = tc.y + (bdy / bdist) * borderDist;
+                  pullK = kCohesion * 0.82;
+                }
+              }
+            }
+
+            const cdx = targetX - n.x;
+            const cdy = targetY - n.y;
             const cdist = Math.hypot(cdx, cdy);
             if (cdist > 1) {
-              const pull = Math.min(cohesionClamp, cdist * kCohesion * alpha);
+              const pull = Math.min(cohesionClamp, cdist * pullK * alpha);
               n.vx += (cdx / cdist) * pull;
               n.vy += (cdy / cdist) * pull;
             }
@@ -2921,9 +3105,11 @@
 
       for (let i = nodes.length - 1; i >= 0; i--) {
         const n = nodes[i];
+        const nx = n._pullActive ? n.dispX : n.x;
+        const ny = n._pullActive ? n.dispY : n.y;
         const hitR = Math.max(n.r * 1.15, minHitR / state.cam.scale);
-        const dx = w.x - n.x;
-        const dy = w.y - n.y;
+        const dx = w.x - nx;
+        const dy = w.y - ny;
         const d2 = dx * dx + dy * dy;
         if (d2 <= hitR * hitR && d2 < bestD2) {
           bestD2 = d2;
@@ -2950,7 +3136,7 @@
       const minY = cy - halfH / s - pad;
       const maxY = cy + halfH / s + pad;
 
-      const isSearch = Boolean(state.searchQuery) && !state.isMobile;
+      const isSearch = Boolean(state.searchQuery) && !state.isMobile && !state.openCardId;
       const focusNode = !isSearch
         ? (state.hoveredNode || (state.openCardId ? nodeMap.get(state.openCardId) : null))
         : null;
@@ -2969,132 +3155,195 @@
       // Subtle dashed outer frontier circle (no island halos or island titles)
       edgesCtx.beginPath();
       edgesCtx.arc(coreCx, coreCy, coreRadius, 0, Math.PI * 2);
-      edgesCtx.strokeStyle = isSearch ? "rgba(255,255,255,0.035)" : "rgba(255,255,255,0.075)";
+      edgesCtx.strokeStyle = "rgba(255,255,255,0.075)";
       edgesCtx.lineWidth = Math.max(0.8, 1.1 / s);
       edgesCtx.setLineDash([7 / s, 7 / s]);
       edgesCtx.stroke();
       edgesCtx.setLineDash([]);
 
-      // Draw edges (batched)
+      // Draw ALL edges on Layer 1 (strictly underneath #searchOverlay so stretched edges never cover the typed word)
       const baseLw = Math.max(0.65, Math.min(1.5, 1.0 / Math.max(0.25, s)));
       const hlEdges = [];
+      const searchMatchEdges = [];
+      const searchNeighborEdges = [];
+      const searchFocusEdges = [];
       const frontierEdges = [];
 
+      const selectedSearchId = isSearch && state.searchMatches[state.searchSelectedIdx]
+        ? state.searchMatches[state.searchSelectedIdx].id
+        : null;
+      const activeSearchFocusId = isSearch ? (state.searchHoveredId || selectedSearchId) : null;
+
       edgesCtx.lineWidth = baseLw;
-      edgesCtx.strokeStyle = isSearch
-        ? "rgba(255, 255, 255, 0.032)"
-        : (focusNode ? "rgba(255, 255, 255, 0.045)" : "rgba(255, 255, 255, 0.088)");
+      edgesCtx.strokeStyle = focusNode ? "rgba(255, 255, 255, 0.045)" : "rgba(255, 255, 255, 0.088)";
       edgesCtx.beginPath();
 
       for (let i = 0; i < links.length; i++) {
         const lk = links[i];
         const a = lk.source;
         const b = lk.target;
+        const ax = a._pullActive ? a.dispX : a.x;
+        const ay = a._pullActive ? a.dispY : a.y;
+        const bx = b._pullActive ? b.dispX : b.x;
+        const by = b._pullActive ? b.dispY : b.y;
+
+        if (isSearch) {
+          const aIn = state.searchSlots.has(a.id);
+          const bIn = state.searchSlots.has(b.id);
+          if (activeSearchFocusId && (a.id === activeSearchFocusId || b.id === activeSearchFocusId)) {
+            searchFocusEdges.push({ ax, ay, bx, by });
+            continue;
+          }
+          if (aIn && bIn) {
+            searchMatchEdges.push({ ax, ay, bx, by });
+            continue;
+          }
+          if (aIn || bIn) {
+            searchNeighborEdges.push({ ax, ay, bx, by });
+            continue;
+          }
+        }
+
         if (
-          (a.x < minX && b.x < minX) || (a.x > maxX && b.x > maxX) ||
-          (a.y < minY && b.y < minY) || (a.y > maxY && b.y > maxY)
+          (ax < minX && bx < minX) || (ax > maxX && bx > maxX) ||
+          (ay < minY && by < minY) || (ay > maxY && by > maxY)
         ) continue;
 
-        if (isSearch && state.searchMatchSet.has(a.id) && state.searchMatchSet.has(b.id)) {
-          hlEdges.push(lk);
-          continue;
-        }
         if (focusNode && (a === focusNode || b === focusNode)) {
-          hlEdges.push(lk);
+          hlEdges.push({ ax, ay, bx, by });
           continue;
         }
         if (a.isFrontier || b.isFrontier) {
-          frontierEdges.push(lk);
+          frontierEdges.push({ ax, ay, bx, by });
           continue;
         }
-        edgesCtx.moveTo(a.x, a.y);
-        edgesCtx.lineTo(b.x, b.y);
+        edgesCtx.moveTo(ax, ay);
+        edgesCtx.lineTo(bx, by);
       }
       edgesCtx.stroke();
 
       // Dashed edges to frontier nodes
       if (frontierEdges.length > 0) {
         edgesCtx.beginPath();
-        edgesCtx.strokeStyle = isSearch
-          ? "rgba(255, 255, 255, 0.025)"
-          : (focusNode ? "rgba(255, 255, 255, 0.035)" : "rgba(255, 255, 255, 0.07)");
+        edgesCtx.strokeStyle = focusNode ? "rgba(255, 255, 255, 0.035)" : "rgba(255, 255, 255, 0.07)";
         edgesCtx.setLineDash([4 / s, 5 / s]);
         for (let i = 0; i < frontierEdges.length; i++) {
-          const lk = frontierEdges[i];
-          edgesCtx.moveTo(lk.source.x, lk.source.y);
-          edgesCtx.lineTo(lk.target.x, lk.target.y);
+          const e = frontierEdges[i];
+          edgesCtx.moveTo(e.ax, e.ay);
+          edgesCtx.lineTo(e.bx, e.by);
         }
         edgesCtx.stroke();
         edgesCtx.setLineDash([]);
       }
 
-      // Highlighted edges (hover / open card / search matches)
-      if (hlEdges.length > 0) {
+      // Real stretched edges connecting oval matches back to their graph neighbors (behind #searchOverlay veil)
+      if (searchNeighborEdges.length > 0) {
         edgesCtx.beginPath();
-        edgesCtx.lineWidth = Math.max(1.0, 1.5 / Math.max(0.3, s));
-        edgesCtx.strokeStyle = isSearch
-          ? "rgba(212, 155, 102, 0.35)"
-          : "rgba(217, 220, 225, 0.42)";
-        for (let i = 0; i < hlEdges.length; i++) {
-          const lk = hlEdges[i];
-          edgesCtx.moveTo(lk.source.x, lk.source.y);
-          edgesCtx.lineTo(lk.target.x, lk.target.y);
+        edgesCtx.lineWidth = Math.max(0.75, 1.05 / Math.max(0.3, s));
+        edgesCtx.strokeStyle = "rgba(217, 220, 225, 0.22)";
+        for (let i = 0; i < searchNeighborEdges.length; i++) {
+          const e = searchNeighborEdges[i];
+          edgesCtx.moveTo(e.ax, e.ay);
+          edgesCtx.lineTo(e.bx, e.by);
         }
         edgesCtx.stroke();
       }
 
-      // Draw nodes split between background (edgesCtx) and foreground (nodesCtx)
+      // Real edges between two nodes currently in the Search Oval (behind #searchOverlay veil)
+      if (searchMatchEdges.length > 0) {
+        edgesCtx.beginPath();
+        edgesCtx.lineWidth = Math.max(0.95, 1.35 / Math.max(0.3, s));
+        edgesCtx.strokeStyle = "rgba(217, 220, 225, 0.42)";
+        for (let i = 0; i < searchMatchEdges.length; i++) {
+          const e = searchMatchEdges[i];
+          edgesCtx.moveTo(e.ax, e.ay);
+          edgesCtx.lineTo(e.bx, e.by);
+        }
+        edgesCtx.stroke();
+      }
+
+      // Edges of the currently selected or hovered search result (still cleanly behind #searchTextBox)
+      if (searchFocusEdges.length > 0) {
+        edgesCtx.beginPath();
+        edgesCtx.lineWidth = Math.max(1.1, 1.6 / Math.max(0.3, s));
+        edgesCtx.strokeStyle = "rgba(242, 244, 247, 0.56)";
+        for (let i = 0; i < searchFocusEdges.length; i++) {
+          const e = searchFocusEdges[i];
+          edgesCtx.moveTo(e.ax, e.ay);
+          edgesCtx.lineTo(e.bx, e.by);
+        }
+        edgesCtx.stroke();
+      }
+
+      // Highlighted edges for hover / open card
+      if (hlEdges.length > 0) {
+        edgesCtx.beginPath();
+        edgesCtx.lineWidth = Math.max(1.0, 1.5 / Math.max(0.3, s));
+        edgesCtx.strokeStyle = "rgba(217, 220, 225, 0.42)";
+        for (let i = 0; i < hlEdges.length; i++) {
+          const e = hlEdges[i];
+          edgesCtx.moveTo(e.ax, e.ay);
+          edgesCtx.lineTo(e.bx, e.by);
+        }
+        edgesCtx.stroke();
+      }
+
+      // Draw nodes split between background (edgesCtx, z-index 10) and crisp foreground (nodesCtx, z-index 30)
       const conflictNodes = [];
-      const selectedSearchId = isSearch && state.searchMatches[state.searchSelectedIdx]
-        ? state.searchMatches[state.searchSelectedIdx].id
-        : null;
 
       for (let i = 0; i < nodes.length; i++) {
         const n = nodes[i];
-        if (n.x + n.r < minX || n.x - n.r > maxX || n.y + n.r < minY || n.y - n.r > maxY) continue;
+        const nx = n._pullActive ? n.dispX : n.x;
+        const ny = n._pullActive ? n.dispY : n.y;
+        const isPulledMatch = isSearch && state.searchSlots.has(n.id);
+        const ovalR = Math.max(n.r, 7.2 / Math.max(0.28, s));
+        const drawR = n._pullT > 0.001 ? (n.r + (ovalR - n.r) * n._pullT) : n.r;
+
+        if (!isPulledMatch && (nx + drawR < minX || nx - drawR > maxX || ny + drawR < minY || ny - drawR > maxY)) {
+          continue;
+        }
 
         let isDimmed = false;
-        let isMatch = false;
         if (isSearch) {
-          isMatch = state.searchMatchSet.has(n.id);
-          isDimmed = !isMatch;
+          isDimmed = !isPulledMatch;
         } else if (focusNode) {
           isDimmed = (n !== focusNode && !(focusNeighbors && focusNeighbors.has(n.id)));
         }
 
         const ctx = isDimmed ? edgesCtx : nodesCtx;
+        const isSearchHighlight = isPulledMatch && (n.id === activeSearchFocusId);
 
         if (n.isFrontier) {
           ctx.beginPath();
-          ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+          ctx.arc(nx, ny, drawR, 0, Math.PI * 2);
           ctx.fillStyle = "#151619";
           ctx.fill();
           ctx.strokeStyle = isDimmed
-            ? "rgba(108, 112, 120, 0.28)"
-            : (isMatch ? "#d49b66" : "#8a8f99");
-          ctx.lineWidth = Math.max(1.1, 1.5 / Math.max(0.4, s));
+            ? "rgba(108, 112, 120, 0.35)"
+            : (isSearchHighlight ? "#f2f4f7" : "#a8adb8");
+          ctx.lineWidth = Math.max(1.1, (isSearchHighlight ? 2.0 : 1.5) / Math.max(0.4, s));
           ctx.setLineDash([3 / Math.max(0.5, s), 3 / Math.max(0.5, s)]);
           ctx.stroke();
           ctx.setLineDash([]);
         } else {
           ctx.beginPath();
-          ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
-          ctx.fillStyle = isDimmed ? hexToRgba(n.color, 0.24) : n.color;
+          ctx.arc(nx, ny, drawR, 0, Math.PI * 2);
+          ctx.fillStyle = isDimmed ? hexToRgba(n.color, 0.42) : n.color;
           ctx.fill();
 
-          if (n === focusNode) {
+          if (n === focusNode || isSearchHighlight) {
             ctx.strokeStyle = "#f2f4f7";
-            ctx.lineWidth = Math.max(1.4, 2.0 / Math.max(0.4, s));
+            ctx.lineWidth = Math.max(1.4, 2.2 / Math.max(0.4, s));
             ctx.stroke();
-          } else if (isMatch) {
-            ctx.strokeStyle = n.id === selectedSearchId ? "#f2f4f7" : "#d49b66";
-            ctx.lineWidth = Math.max(1.4, (n.id === selectedSearchId ? 2.4 : 1.7) / Math.max(0.4, s));
+          } else if (isPulledMatch) {
+            ctx.strokeStyle = "rgba(242, 244, 247, 0.28)";
+            ctx.lineWidth = Math.max(1.0, 1.35 / Math.max(0.4, s));
             ctx.stroke();
           }
         }
 
         if (n.status === "conflict" && !isDimmed) {
-          conflictNodes.push(n);
+          conflictNodes.push({ n, nx, ny, drawR });
         }
       }
 
@@ -3103,9 +3352,9 @@
         nodesCtx.strokeStyle = "#b87a44";
         nodesCtx.lineWidth = Math.max(1.3, 2 / Math.max(0.4, s));
         for (let i = 0; i < conflictNodes.length; i++) {
-          const n = conflictNodes[i];
+          const item = conflictNodes[i];
           nodesCtx.beginPath();
-          nodesCtx.arc(n.x, n.y, n.r + 3.5 / Math.max(0.4, s), 0, Math.PI * 2);
+          nodesCtx.arc(item.nx, item.ny, item.drawR + 3.5 / Math.max(0.4, s), 0, Math.PI * 2);
           nodesCtx.stroke();
         }
       }
@@ -3242,6 +3491,10 @@
         state.searchMatches = [];
         state.searchMatchSet.clear();
         state.searchSelectedIdx = 0;
+        state.searchHoveredId = null;
+        state.searchSlots.clear();
+        // Smoothly glide any pulled-out nodes back to their original map coordinates
+        state.searchAnimActive = true;
         searchTextBox.innerHTML = "";
         searchLabelsContainer.innerHTML = "";
         mobileSearchListInner.innerHTML = "";
@@ -3250,6 +3503,7 @@
       }
 
       state.searchSelectedIdx = 0;
+      state.searchHoveredId = null;
       const lexHits = runLexicalSearch(q);
       applyMergedSearchMatches(q, lexHits, []);
       scheduleSemanticSearch(q, 180);
@@ -3262,24 +3516,139 @@
       }
     }
 
+    function computeDesktopSearchSlots() {
+      state.searchSlots.clear();
+      if (!state.searchQuery || state.isMobile || state.openCardId) {
+        state.searchAnimActive = true;
+        return;
+      }
+
+      const pulled = state.searchMatches.slice(0, 12);
+      const count = pulled.length;
+      if (count === 0) {
+        state.searchAnimActive = true;
+        return;
+      }
+
+      // Measure central query text box so the Search Oval frames it tightly without overlap
+      const boxRect = searchTextBox.getBoundingClientRect();
+      const halfBoxW = Math.max(70, (boxRect.width || 220) * 0.5);
+      const halfBoxH = Math.max(28, (boxRect.height || 78) * 0.5);
+
+      const cx = viewW * 0.5;
+      const cy = viewH * 0.5;
+      const maxRx = Math.max(140, viewW * 0.5 - 140);
+      const maxRy = Math.max(110, viewH * 0.5 - 86);
+      const idealRx = Math.max(halfBoxW + 86, halfBoxW * 1.28 + 68 + count * 6.5);
+      const idealRy = Math.max(halfBoxH + 72, halfBoxH * 1.45 + 54 + count * 5.5);
+      const rx = Math.min(maxRx, idealRx);
+      const ry = Math.min(maxRy, idealRy);
+
+      // Generate evenly distributed angular slots around the Search Oval
+      let angles;
+      if (count === 1) {
+        angles = [-Math.PI / 2];
+      } else if (count === 2) {
+        angles = [-Math.PI / 2, Math.PI / 2];
+      } else {
+        angles = Array.from({ length: count }, (_, k) => -Math.PI / 2 + (k / count) * Math.PI * 2);
+      }
+
+      // Assign nodes to slots by minimal angular travel from their current position so trajectories never tangle
+      const withAng = pulled.map(n => {
+        const curX = n._pullActive ? n.dispX : n.x;
+        const curY = n._pullActive ? n.dispY : n.y;
+        const p = worldToScreen(curX, curY);
+        return { node: n, origAng: Math.atan2(p.y - cy, p.x - cx) };
+      }).sort((a, b) => a.origAng - b.origAng);
+
+      const normAngDiff = (a, b) => {
+        let d = (a - b) % (Math.PI * 2);
+        if (d > Math.PI) d -= Math.PI * 2;
+        if (d < -Math.PI) d += Math.PI * 2;
+        return Math.abs(d);
+      };
+
+      let bestShift = 0;
+      let bestCost = Infinity;
+      for (let shift = 0; shift < count; shift++) {
+        let cost = 0;
+        for (let i = 0; i < count; i++) {
+          cost += normAngDiff(withAng[i].origAng, angles[(i + shift) % count]);
+        }
+        if (cost < bestCost) {
+          bestCost = cost;
+          bestShift = shift;
+        }
+      }
+
+      for (let i = 0; i < count; i++) {
+        const n = withAng[i].node;
+        const ang = angles[(i + bestShift) % count];
+        const sx = cx + Math.cos(ang) * rx;
+        const sy = cy + Math.sin(ang) * ry;
+        state.searchSlots.set(n.id, { sx, sy, ang });
+        if (!n._pullActive) {
+          n.dispX = n.x;
+          n.dispY = n.y;
+          n.dispVx = 0;
+          n.dispVy = 0;
+          n._pullActive = true;
+        }
+      }
+
+      state.searchAnimActive = true;
+    }
+
     function renderDesktopSearchUI() {
       searchTextBox.innerHTML = `<span class="search-query-text">${esc(state.searchQuery)}</span>`;
-      searchLabelsContainer.innerHTML = "";
-      const limit = Math.min(state.searchMatches.length, 14);
+      computeDesktopSearchSlots();
+
+      // Reuse existing DOM label elements by nodeId so labels glide seamlessly without flickering
+      const existing = new Map();
+      Array.from(searchLabelsContainer.children).forEach(el => {
+        existing.set(el.dataset.nodeId, el);
+      });
+
+      const limit = Math.min(state.searchMatches.length, 12);
+      const keepIds = new Set();
+
       for (let i = 0; i < limit; i++) {
         const n = state.searchMatches[i];
-        const el = document.createElement("button");
-        el.type = "button";
-        el.className = "graph-label" + (i === state.searchSelectedIdx ? " is-selected" : "");
-        el.dataset.nodeId = n.id;
-        el.style.setProperty("--lbl-color", n.color);
+        keepIds.add(n.id);
+        let el = existing.get(n.id);
+        if (!el) {
+          el = document.createElement("button");
+          el.type = "button";
+          el.className = "graph-label";
+          el.dataset.nodeId = n.id;
+          el.style.setProperty("--lbl-color", n.color);
+          el.style.opacity = "0";
+          el.addEventListener("click", ev => {
+            ev.stopPropagation();
+            openConceptCard(n.id);
+          });
+          el.addEventListener("mouseenter", () => {
+            state.searchHoveredId = n.id;
+            requestRender();
+          });
+          el.addEventListener("mouseleave", () => {
+            if (state.searchHoveredId === n.id) {
+              state.searchHoveredId = null;
+              requestRender();
+            }
+          });
+          searchLabelsContainer.appendChild(el);
+          requestAnimationFrame(() => { el.style.opacity = "1"; });
+        }
+        el.dataset.rankIdx = String(i);
         el.innerHTML = `<span class="lbl-dot${n.isFrontier ? " is-frontier" : ""}"></span><span class="lbl-text">${highlightInline(n.title, state.searchQuery)}</span>`;
-        el.addEventListener("click", ev => {
-          ev.stopPropagation();
-          openConceptCard(n.id);
-        });
-        searchLabelsContainer.appendChild(el);
       }
+
+      existing.forEach((el, id) => {
+        if (!keepIds.has(id)) el.remove();
+      });
+
       positionDesktopSearchLabels();
     }
 
@@ -3288,67 +3657,91 @@
       const count = items.length;
       if (count === 0) return;
 
-      const cx = viewW * 0.5;
-      const cy = viewH * 0.5;
-      const rx = Math.min(viewW * 0.36, 420);
-      const ry = Math.min(viewH * 0.34, 280);
+      const s = state.cam.scale;
+      const selectedId = state.searchMatches[state.searchSelectedIdx]
+        ? state.searchMatches[state.searchSelectedIdx].id
+        : null;
 
       for (let i = 0; i < count; i++) {
         const el = items[i];
-        const n = nodeMap.get(el.dataset.nodeId);
-        let x, y;
-        if (n && count <= 5) {
-          const p = worldToScreen(n.x, n.y);
-          const distCenter = Math.hypot(p.x - cx, p.y - cy);
-          if (distCenter > 120 && p.x > 80 && p.x < viewW - 80 && p.y > 50 && p.y < viewH - 50) {
-            x = p.x;
-            y = p.y - (n.r * state.cam.scale + 16);
-          } else {
-            const ang = -Math.PI / 2 + (i / count) * Math.PI * 2;
-            x = cx + Math.cos(ang) * rx;
-            y = cy + Math.sin(ang) * ry;
-          }
+        const id = el.dataset.nodeId;
+        const n = nodeMap.get(id);
+        const slot = state.searchSlots.get(id);
+        if (!n || !slot) continue;
+
+        // Follow the pulled-out node smoothly at 60fps as it glides to the Search Oval
+        const nx = n._pullActive ? n.dispX : n.x;
+        const ny = n._pullActive ? n.dispY : n.y;
+        const p = worldToScreen(nx, ny);
+        const ovalR = Math.max(n.r, 7.2 / Math.max(0.28, s));
+        const curWorldR = n.r + (ovalR - n.r) * n._pullT;
+        const screenR = curWorldR * s;
+        const ang = slot.ang;
+        const sinA = Math.sin(ang);
+        const cosA = Math.cos(ang);
+
+        let lx = p.x;
+        let ly = p.y;
+        let anchor = "translate(-50%, -100%)";
+
+        // Position label radially outward from its dot so dots NEVER overlap labels or central text
+        if (sinA < -0.35) {
+          ly = p.y - (screenR + 10);
+          anchor = "translate(-50%, -100%)";
+        } else if (sinA > 0.35) {
+          ly = p.y + (screenR + 10);
+          anchor = "translate(-50%, 0)";
+        } else if (cosA >= 0) {
+          lx = p.x + (screenR + 12);
+          anchor = "translate(0, -50%)";
         } else {
-          const ang = -Math.PI / 2 + (i / count) * Math.PI * 2;
-          x = cx + Math.cos(ang) * rx;
-          y = cy + Math.sin(ang) * ry;
+          lx = p.x - (screenR + 12);
+          anchor = "translate(-100%, -50%)";
         }
-        el.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) translate(-50%, -50%)`;
-        el.classList.toggle("is-selected", i === state.searchSelectedIdx);
+
+        lx = Math.max(12, Math.min(viewW - 12, lx));
+        ly = Math.max(12, Math.min(viewH - 12, ly));
+
+        el.style.transform = `translate3d(${Math.round(lx)}px, ${Math.round(ly)}px, 0) ${anchor}`;
+        el.classList.toggle("is-selected", id === selectedId);
+        el.classList.toggle("is-hovered", id === state.searchHoveredId);
       }
     }
 
     function renderMobileSearchUI() {
       const matches = state.searchMatches;
-      mobileSearchMeta.textContent = matches.length > 0
-        ? `${matches.length} ${matches.length === 1 ? "výsledek" : (matches.length < 5 ? "výsledky" : "výsledků")} · nejlepší dole`
-        : "Žádná shoda";
+      const count = matches.length;
+      mobileSearchMeta.textContent = count > 0
+        ? `${count} ${count === 1 ? "shoda" : (count < 5 ? "shody" : "shod")} · nejlepší dole`
+        : "Žádné shody";
 
-      if (matches.length === 0) {
-        mobileSearchListInner.innerHTML = `<div class="m-res-empty">Pro „${esc(state.searchQuery)}“ nebyl nalezen žádný pojem.</div>`;
+      if (count === 0) {
+        mobileSearchListInner.innerHTML = `<div class="m-res-empty">Pro „${esc(state.searchQuery.trim())}“ nebyl nalezen žádný pojem.</div>`;
         return;
       }
 
-      // Reverse order so the best hit is at the very bottom closest to the thumb
-      const reversed = matches.slice().reverse();
+      // Reverse order so the highest-ranked hit sits right above the thumb / keyboard
+      const bottomUp = matches.slice().reverse();
       const frag = document.createDocumentFragment();
-      reversed.forEach((n, idx) => {
-        const isTopHit = idx === reversed.length - 1;
+
+      bottomUp.forEach((n, idx) => {
+        const isTopHit = idx === bottomUp.length - 1;
         const th = n.theme ? themeMap.get(n.theme) : null;
-        const subText = n.isFrontier ? "Hranice poznání" : (th ? th.label : "Pojem");
+        const subLabel = n.isFrontier ? "Hranice poznání" : (th ? th.label : "Pojem");
+
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "m-res-item" + (isTopHit ? " is-top-hit" : "");
+        btn.className = `m-res-item${isTopHit ? " is-top-hit" : ""}`;
         btn.style.setProperty("--item-color", n.color);
         btn.innerHTML = `
           <div class="m-res-main">
             <div class="m-res-title">${highlightInline(n.title, state.searchQuery)}</div>
             <div class="m-res-sub">
               <span class="m-res-dot${n.isFrontier ? " is-frontier" : ""}"></span>
-              <span>${esc(subText)}</span>
+              <span>${esc(subLabel)}</span>
             </div>
           </div>
-          <span class="conn-cell-arrow">→</span>
+          ${n.status === "conflict" ? `<span class="conflict-tag">ROZPOR</span>` : ""}
         `;
         btn.addEventListener("click", () => {
           mobileSearchInput.blur();
@@ -3359,176 +3752,177 @@
 
       mobileSearchListInner.innerHTML = "";
       mobileSearchListInner.appendChild(frag);
-      mobileSearchList.scrollTop = mobileSearchList.scrollHeight;
+      requestAnimationFrame(() => {
+        mobileSearchList.scrollTop = mobileSearchList.scrollHeight;
+      });
     }
 
     /* =====================================================================
-       Concept Card & Inline Chart Renderer
+       Concept Definition Card & Inline Chart / Media Rendering
        ===================================================================== */
     function renderChartSvg(chart, accentColor) {
       if (!chart || !Array.isArray(chart.data) || chart.data.length === 0) return "";
-      const items = chart.data;
-      const w = 320, h = 152;
-      const padL = 34, padR = 16, padT = 18, padB = 30;
+      const items = chart.data
+        .map(d => ({ label: String(d.label || ""), value: Number(d.value) }))
+        .filter(d => Number.isFinite(d.value));
+      if (items.length === 0) return "";
+
+      const w = 340;
+      const h = 152;
+      const padL = 34;
+      const padR = 14;
+      const padT = 18;
+      const padB = 30;
       const plotW = w - padL - padR;
       const plotH = h - padT - padB;
+      const unit = chart.unit ? ` ${chart.unit}` : "";
 
-      const vals = items.map(d => Number(d.value) || 0);
+      const vals = items.map(d => d.value);
       const minV = Math.min(0, ...vals);
-      const maxV = Math.max(1, ...vals);
-      const span = Math.max(0.001, maxV - minV);
-      const yFor = v => padT + plotH - ((v - minV) / span) * plotH;
-      const zeroY = yFor(0);
+      const maxV = Math.max(0, ...vals);
+      const span = (maxV - minV) || 1;
+      const toY = v => padT + plotH - ((v - minV) / span) * plotH;
+      const zeroY = toY(0);
 
-      let inner = `<line x1="${padL}" y1="${zeroY.toFixed(1)}" x2="${w - padR}" y2="${zeroY.toFixed(1)}" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>`;
-      inner += `<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>`;
+      let body = `
+        <line x1="${padL}" y1="${zeroY.toFixed(1)}" x2="${w - padR}" y2="${zeroY.toFixed(1)}" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>
+        <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${h - padB}" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+      `;
 
       if (chart.type === "line") {
         const stepX = items.length > 1 ? plotW / (items.length - 1) : 0;
-        const pts = items.map((d, i) => [padL + i * stepX, yFor(Number(d.value) || 0)]);
-        const pathD = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" ");
-        inner += `<path d="${pathD}" fill="none" stroke="${esc(accentColor)}" stroke-width="2.2"/>`;
-        pts.forEach((p, i) => {
-          const valStr = `${items[i].value}${chart.unit ? " " + chart.unit : ""}`;
-          inner += `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.4" fill="${esc(accentColor)}"/>`;
-          inner += `<text x="${p[0].toFixed(1)}" y="${(p[1] - 7).toFixed(1)}" font-family="JetBrains Mono" font-size="8.5" fill="var(--ink)" text-anchor="middle">${esc(valStr)}</text>`;
-          inner += `<text x="${p[0].toFixed(1)}" y="${h - 10}" font-family="JetBrains Mono" font-size="8.5" fill="var(--muted)" text-anchor="middle">${esc(items[i].label)}</text>`;
+        const pts = items.map((d, i) => ({
+          x: padL + (items.length > 1 ? i * stepX : plotW * 0.5),
+          y: toY(d.value),
+          d
+        }));
+        const poly = pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+        body += `<polyline fill="none" stroke="${esc(accentColor)}" stroke-width="2" points="${poly}"/>`;
+        pts.forEach(p => {
+          const valY = p.y - 7 < 10 ? p.y + 13 : p.y - 7;
+          body += `
+            <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.2" fill="${esc(accentColor)}" stroke="#151619" stroke-width="1.2"/>
+            <text x="${p.x.toFixed(1)}" y="${valY.toFixed(1)}" font-family="JetBrains Mono" font-size="8.5" fill="#d9dce1" text-anchor="middle">${esc(String(p.d.value))}</text>
+            <text x="${p.x.toFixed(1)}" y="${h - 10}" font-family="JetBrains Mono" font-size="8.5" fill="#8a8f99" text-anchor="middle">${esc(p.d.label)}</text>
+          `;
         });
       } else {
         const slotW = plotW / items.length;
-        const barW = Math.min(44, slotW * 0.62);
+        const barW = Math.max(12, Math.min(46, slotW * 0.58));
         items.forEach((d, i) => {
-          const v = Number(d.value) || 0;
-          const x = padL + i * slotW + (slotW - barW) * 0.5;
-          const yv = yFor(v);
-          const top = Math.min(yv, zeroY);
-          const bh = Math.max(2, Math.abs(zeroY - yv));
-          const valStr = `${d.value}${chart.unit ? " " + chart.unit : ""}`;
-          inner += `<rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${esc(accentColor)}" fill-opacity="0.82"/>`;
-          inner += `<text x="${(x + barW * 0.5).toFixed(1)}" y="${(top - 5).toFixed(1)}" font-family="JetBrains Mono" font-size="8.5" fill="var(--ink)" text-anchor="middle">${esc(valStr)}</text>`;
-          inner += `<text x="${(x + barW * 0.5).toFixed(1)}" y="${h - 10}" font-family="JetBrains Mono" font-size="8.5" fill="var(--muted)" text-anchor="middle">${esc(d.label)}</text>`;
+          const cx = padL + slotW * (i + 0.5);
+          const yVal = toY(d.value);
+          const rectY = Math.min(yVal, zeroY);
+          const rectH = Math.max(2, Math.abs(zeroY - yVal));
+          const lblY = d.value >= 0 ? Math.max(11, rectY - 5) : Math.min(h - padB + 11, rectY + rectH + 10);
+          body += `
+            <rect x="${(cx - barW * 0.5).toFixed(1)}" y="${rectY.toFixed(1)}" width="${barW.toFixed(1)}" height="${rectH.toFixed(1)}" fill="${esc(accentColor)}" fill-opacity="0.82"/>
+            <text x="${cx.toFixed(1)}" y="${lblY.toFixed(1)}" font-family="JetBrains Mono" font-size="8.5" fill="#d9dce1" text-anchor="middle">${esc(String(d.value))}${esc(unit)}</text>
+            <text x="${cx.toFixed(1)}" y="${h - 10}" font-family="JetBrains Mono" font-size="8.5" fill="#8a8f99" text-anchor="middle">${esc(d.label)}</text>
+          `;
         });
       }
 
-      return `
-        <div class="media-frame">
-          <div class="media-head">
-            <span>${esc(chart.title || "Graf")}</span>
-            <span>${esc(chart.unit || "")}</span>
-          </div>
-          <div class="media-svg-wrap">
-            <svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(chart.title || "Graf")}">${inner}</svg>
-          </div>
-        </div>`;
+      return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(chart.title || "Graf")}">${body}</svg>`;
     }
 
     function openConceptCard(nodeId, pushHistory = true) {
-      const n = nodeMap.get(nodeId);
-      if (!n) return;
+      const node = nodeMap.get(nodeId);
+      if (!node) return;
 
       if (pushHistory && state.openCardId && state.openCardId !== nodeId) {
         state.cardHistory.push(state.openCardId);
+        if (state.cardHistory.length > 30) state.cardHistory.shift();
       }
 
       state.openCardId = nodeId;
       state.cardOpenedAt = performance.now();
+      state.hoveredNode = null;
       document.body.classList.add("card-open");
       cardLayer.classList.add("open");
       cardLayer.setAttribute("aria-hidden", "false");
 
-      const th = n.theme ? themeMap.get(n.theme) : null;
-      const themeLabel = n.isFrontier ? "Hranice poznání" : (th ? th.label : "Pojem");
-      const subjectLabel = (n.predmet && n.predmet.length) ? n.predmet.join(" · ") : "Obecné";
+      const th = node.theme ? themeMap.get(node.theme) : null;
+      const themeLabel = node.isFrontier ? "Hranice poznání" : (th ? th.label : "Obecné");
+      const subjectLabel = (node.predmet && node.predmet.length) ? node.predmet.join(" · ") : (node.isFrontier ? "Okraj" : "Pojem");
+      const aliasParts = [];
+      if (node.en) aliasParts.push(node.en);
+      if (Array.isArray(node.aliases) && node.aliases.length) aliasParts.push(...node.aliases);
 
-      const aliasesLine = [
-        n.en ? `EN: ${n.en}` : "",
-        (n.aliases && n.aliases.length) ? `Alias: ${n.aliases.join(", ")}` : ""
-      ].filter(Boolean).join("  ·  ");
+      const neighbors = Array.from((adj.get(node.id) || new Map()).entries())
+        .map(([nbId, why]) => ({ nb: nodeMap.get(nbId), why }))
+        .filter(item => Boolean(item.nb))
+        .sort((a, b) => Number(a.nb.isFrontier) - Number(b.nb.isFrontier) || a.nb.title.localeCompare(b.nb.title, "cs"));
 
+      // Resolve inline Excalidraw SVG, local dropped image, URL image, or data chart
       let mediaHtml = "";
-      if (n.media && MEDIA_SVGS[n.media]) {
+      if (node.media && MEDIA_SVGS[node.media]) {
         mediaHtml += `
           <div class="card-section">
             <div class="sec-label">Schéma</div>
             <div class="media-frame">
-              <div class="media-head"><span>${esc(n.media)}</span><span>SVG</span></div>
-              <div class="media-svg-wrap">${MEDIA_SVGS[n.media]}</div>
+              <div class="media-head"><span>${esc(node.media)}</span><span>SVG</span></div>
+              <div class="media-svg-wrap">${MEDIA_SVGS[node.media]}</div>
+              ${node.caption ? `<div class="media-caption">${esc(node.caption)}</div>` : ""}
             </div>
-          </div>`;
-      } else if (n.image) {
-        const imgUrl = customImages.get(n.image) || customImages.get(n.image.split("/").pop()) || sanitizeUrl(n.image);
-        if (imgUrl) {
+          </div>
+        `;
+      }
+      if (node.image) {
+        const imgSrc = customImages.get(node.image) || customImages.get(node.image.split("/").pop()) || sanitizeUrl(node.image);
+        if (imgSrc) {
           mediaHtml += `
             <div class="card-section">
-              <div class="sec-label">Obrázek</div>
+              <div class="sec-label">Ilustrace</div>
               <div class="media-frame">
-                <div class="media-head"><span>${esc(n.image)}</span><span>IMG</span></div>
+                <div class="media-head"><span>${esc(node.image)}</span><span>IMG</span></div>
                 <div class="media-svg-wrap">
-                  <img src="${esc(imgUrl)}" alt="${esc(n.title)}" onerror="this.outerHTML='<div class=media-fallback>Obrázek nebyl nalezen: ${esc(n.image)}</div>'">
+                  <img src="${esc(imgSrc)}" alt="${esc(node.title)}" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'media-fallback',textContent:'Obrázek se nepodařilo načíst.'}))">
                 </div>
-                ${n.caption ? `<div class="media-caption">${esc(n.caption)}</div>` : ""}
+                ${node.caption ? `<div class="media-caption">${esc(node.caption)}</div>` : ""}
               </div>
-            </div>`;
+            </div>
+          `;
         }
       }
-
-      if (n.chart) {
+      if (node.chart && Array.isArray(node.chart.data) && node.chart.data.length > 0) {
         mediaHtml += `
           <div class="card-section">
-            <div class="sec-label">Vizualizace</div>
-            ${renderChartSvg(n.chart, n.color)}
-          </div>`;
+            <div class="sec-label">Vizualizace dat</div>
+            <div class="media-frame">
+              <div class="media-head"><span>${esc(node.chart.title || "Graf")}</span><span>${esc((node.chart.type || "bar").toUpperCase())}</span></div>
+              <div class="media-svg-wrap">${renderChartSvg(node.chart, node.color)}</div>
+            </div>
+          </div>
+        `;
       }
 
+      // Optional conflict resolution panel
       let conflictHtml = "";
-      if (n.status === "conflict" && n.conflict) {
+      if (node.status === "conflict" && node.conflict) {
+        const cf = node.conflict;
         conflictHtml = `
           <div class="card-section">
             <div class="conflict-box">
-              <div class="conflict-title">Rozpor v poznámkách</div>
-              <div class="conflict-row"><b>Původní:</b> ${esc(n.conflict.oldText)}<span class="conflict-src">${esc(n.conflict.oldSource || "")}</span></div>
-              <div class="conflict-row"><b>Novější:</b> ${esc(n.conflict.newText)}<span class="conflict-src">${esc(n.conflict.newSource || "")}</span></div>
-              ${n.conflict.suggestion ? `<div class="conflict-row"><b>Doporučení:</b> ${esc(n.conflict.suggestion)}</div>` : ""}
+              <div class="conflict-title">Zaznamenán rozpor ve zdrojích</div>
+              ${cf.oldText ? `<div class="conflict-row"><b>Původní znění:</b> ${esc(cf.oldText)}${cf.oldSource ? `<span class="conflict-src">${esc(cf.oldSource)}</span>` : ""}</div>` : ""}
+              ${cf.newText ? `<div class="conflict-row"><b>Novější pojetí:</b> ${esc(cf.newText)}${cf.newSource ? `<span class="conflict-src">${esc(cf.newSource)}</span>` : ""}</div>` : ""}
+              ${cf.suggestion ? `<div class="conflict-row"><b>Doporučení:</b> ${esc(cf.suggestion)}</div>` : ""}
               <div class="conflict-actions">
-                <button type="button" class="art-btn primary" id="btnResolveConflictNew">Přijmout novější</button>
-                <button type="button" class="art-btn" id="btnResolveConflictKeep">Ponechat původní</button>
+                <button type="button" class="art-btn primary" data-conflict-action="accept-new">Přijmout novější</button>
+                <button type="button" class="art-btn" data-conflict-action="dismiss">Ponechat stávající</button>
               </div>
             </div>
-          </div>`;
+          </div>
+        `;
       }
 
-      // Connected concepts sorted: core nodes first, then by degree
-      const nbEntries = Array.from((adj.get(n.id) || new Map()).entries())
-        .map(([id, why]) => ({ node: nodeMap.get(id), why }))
-        .filter(x => !!x.node)
-        .sort((a, b) => Number(a.node.isFrontier) - Number(b.node.isFrontier) || (b.node.degree - a.node.degree));
-
-      const connHtml = nbEntries.length > 0 ? `
-        <div class="card-section">
-          <div class="sec-label">Propojení (${nbEntries.length})</div>
-          <div class="conn-list">
-            ${nbEntries.map(({ node: nb, why }) => `
-              <button type="button" class="conn-cell" data-goto="${esc(nb.id)}">
-                <div class="conn-cell-top">
-                  <span class="conn-cell-left">
-                    <span class="conn-cell-dot${nb.isFrontier ? " is-frontier" : ""}" style="background:${esc(nb.color)}"></span>
-                    <span>${esc(nb.title)}</span>
-                    ${nb.status === "conflict" ? `<span class="conflict-tag">ROZPOR</span>` : ""}
-                  </span>
-                  <span class="conn-cell-arrow">→</span>
-                </div>
-                ${why ? `<div class="conn-cell-why">${esc(why)}</div>` : ""}
-              </button>
-            `).join("")}
-          </div>
-        </div>` : "";
-
-      conceptCard.style.setProperty("--nc", n.color);
+      conceptCard.style.setProperty("--nc", node.color);
       conceptCard.innerHTML = `
         <div class="card-accent"></div>
         <div class="card-meta-bar">
           <div class="meta-theme-cell">
-            <span class="meta-theme-sq${n.isFrontier ? " is-frontier" : ""}"></span>
+            <span class="meta-theme-sq${node.isFrontier ? " is-frontier" : ""}"></span>
             <span class="meta-theme-name">${esc(themeLabel)}</span>
           </div>
           <div class="meta-right-group">
@@ -3539,25 +3933,45 @@
         </div>
         <div class="card-scroll">
           <div class="card-section">
-            <h2 class="card-title">${esc(n.title)}</h2>
-            ${aliasesLine ? `<div class="card-aliases">${esc(aliasesLine)}</div>` : ""}
+            <h2 class="card-title">${esc(node.title)}</h2>
+            ${aliasParts.length > 0 ? `<div class="card-aliases">${esc(aliasParts.join(" · "))}</div>` : ""}
           </div>
           <div class="card-section">
-            <div class="sec-label">${n.isFrontier ? "Proč je na okraji mapy" : "Definice"}</div>
-            <p class="card-def">${esc(n.isFrontier ? (n.why || n.def) : n.def)}</p>
+            <div class="sec-label">${node.isFrontier ? "Navazující oblast" : "Definice"}</div>
+            <p class="card-def">${esc(node.isFrontier ? (node.why || "Okrajový pojem k dalšímu studiu.") : (node.def || "Definice zatím nebyla doplněna."))}</p>
           </div>
-          ${(n.facts && n.facts.length) ? `
+          ${node.facts && node.facts.length > 0 ? `
             <div class="card-section">
               <div class="sec-label">Klíčová fakta</div>
-              <ul class="card-facts">${n.facts.map(f => `<li>${esc(f)}</li>`).join("")}</ul>
-            </div>` : ""}
+              <ul class="card-facts">${node.facts.map(f => `<li>${esc(f)}</li>`).join("")}</ul>
+            </div>
+          ` : ""}
           ${conflictHtml}
           ${mediaHtml}
-          ${connHtml}
+          ${neighbors.length > 0 ? `
+            <div class="card-section">
+              <div class="sec-label">Související pojmy (${neighbors.length})</div>
+              <div class="conn-list">
+                ${neighbors.map(({ nb, why }) => `
+                  <button type="button" class="conn-cell" data-target-id="${esc(nb.id)}">
+                    <div class="conn-cell-top">
+                      <span class="conn-cell-left">
+                        <span class="conn-cell-dot${nb.isFrontier ? " is-frontier" : ""}" style="background:${esc(nb.color)}"></span>
+                        <span>${esc(nb.title)}</span>
+                        ${nb.status === "conflict" ? `<span class="conflict-tag">ROZPOR</span>` : ""}
+                      </span>
+                      <span class="conn-cell-arrow">→</span>
+                    </div>
+                    ${why ? `<div class="conn-cell-why">${esc(why)}</div>` : ""}
+                  </button>
+                `).join("")}
+              </div>
+            </div>
+          ` : ""}
         </div>
         <div class="card-footer">
-          <span class="path">${esc(n.source || state.sourceName)}</span>
-          <span class="ro-badge">${n.degree} ${n.degree === 1 ? "vazba" : (n.degree < 5 ? "vazby" : "vazeb")}</span>
+          <span class="path">${esc(node.source || state.sourceName)}</span>
+          <span class="ro-badge">${node.isFrontier ? "Hranice" : "Pojem"}</span>
         </div>
       `;
 
@@ -3565,78 +3979,97 @@
       if (btnClose) btnClose.addEventListener("click", () => closeConceptCard());
 
       const btnBack = conceptCard.querySelector("#btnCardBack");
-      if (btnBack) btnBack.addEventListener("click", navigateBackCard);
-
-      const btnNew = conceptCard.querySelector("#btnResolveConflictNew");
-      if (btnNew) {
-        btnNew.addEventListener("click", () => {
-          if (n.conflict && n.conflict.newText) n.def = n.conflict.newText;
-          n.status = "";
-          n.conflict = null;
-          openConceptCard(n.id, false);
-          requestRender();
+      if (btnBack) {
+        btnBack.addEventListener("click", () => {
+          const prevId = state.cardHistory.pop();
+          if (prevId) openConceptCard(prevId, false);
         });
       }
 
-      const btnKeep = conceptCard.querySelector("#btnResolveConflictKeep");
-      if (btnKeep) {
-        btnKeep.addEventListener("click", () => {
-          n.status = "";
-          n.conflict = null;
-          openConceptCard(n.id, false);
-          requestRender();
-        });
-      }
-
-      conceptCard.querySelectorAll("[data-goto]").forEach(btn => {
+      conceptCard.querySelectorAll(".conn-cell").forEach(btn => {
         btn.addEventListener("click", () => {
-          const targetId = btn.getAttribute("data-goto");
-          const targetNode = nodeMap.get(targetId);
-          if (targetNode) {
-            animateCameraTo(targetNode.x, targetNode.y, Math.max(state.cam.scale, 0.78));
-          }
-          openConceptCard(targetId, true);
+          const targetId = btn.getAttribute("data-target-id");
+          if (targetId) openConceptCard(targetId, true);
         });
       });
 
-      animateCameraTo(n.x, n.y, Math.max(state.cam.scale, state.isMobile ? 0.85 : 0.72));
+      conceptCard.querySelectorAll("[data-conflict-action]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const action = btn.getAttribute("data-conflict-action");
+          if (action === "accept-new" && node.conflict && node.conflict.newText) {
+            node.def = node.conflict.newText;
+            if (node.conflict.newSource) node.source = node.conflict.newSource;
+          }
+          node.status = "";
+          node.conflict = null;
+          openConceptCard(node.id, false);
+          requestRender();
+        });
+      });
+
+      if (!state.searchQuery) {
+        animateCameraTo(node.x, node.y, Math.max(state.cam.scale, state.isMobile ? 0.62 : 0.72));
+      }
       requestRender();
     }
 
-    function navigateBackCard() {
-      const prev = state.cardHistory.pop();
-      if (prev) openConceptCard(prev, false);
-      else closeConceptCard();
-    }
-
-    function closeConceptCard(clearHist = false) {
+    function closeConceptCard(silent = false) {
+      if (!state.openCardId && !cardLayer.classList.contains("open")) return;
       state.openCardId = null;
-      if (clearHist) state.cardHistory = [];
-      else state.cardHistory = [];
+      state.cardHistory = [];
       document.body.classList.remove("card-open");
       cardLayer.classList.remove("open");
       cardLayer.setAttribute("aria-hidden", "true");
-      requestRender();
+
+      if (!silent) {
+        if (state.searchQuery && !state.isMobile) {
+          computeDesktopSearchSlots();
+          positionDesktopSearchLabels();
+        }
+        requestRender();
+      }
     }
 
     /* =====================================================================
-       External Data Loaders (Autoload data.json, File Picker, Markdown Vault)
+       External Data Loading, Diagnostic Banner & Folder Modal (Ctrl+O)
        ===================================================================== */
     function showLoadError(msg) {
-      loadErrorMsg.innerHTML = `<b>data.json se nenačetl:</b> ${esc(msg)}`;
+      loadErrorMsg.innerHTML = msg;
       loadErrorBanner.classList.add("visible");
-      folderModalStatus.textContent = `Chyba načítání data.json: ${msg}`;
     }
 
     function hideLoadError() {
       loadErrorBanner.classList.remove("visible");
     }
 
+    function openFolderModal() {
+      state.folderModalOpen = true;
+      folderModalLayer.classList.add("open");
+      folderModalLayer.setAttribute("aria-hidden", "false");
+      folderModalStatus.textContent = "";
+    }
+
+    function closeFolderModal() {
+      state.folderModalOpen = false;
+      folderModalLayer.classList.remove("open");
+      folderModalLayer.setAttribute("aria-hidden", "true");
+    }
+
+    function loadDemoData() {
+      loadDataset({
+        sourceName: "Základní ukázka",
+        themes: DEMO_THEMES,
+        concepts: DEMO_CONCEPTS,
+        frontier: DEMO_FRONTIER,
+        edges: DEMO_EDGES
+      });
+    }
+
     async function tryAutoloadDataJson() {
       const params = new URLSearchParams(location.search);
-      const benchParam = parseInt(params.get("benchmark") || "", 10);
-      if (Number.isFinite(benchParam) && benchParam > 0) {
-        loadDataset(generateBenchmarkDataset(Math.min(3000, benchParam)));
+      const benchParam = Number(params.get("benchmark"));
+      if (Number.isFinite(benchParam) && benchParam >= 50) {
+        loadDataset(generateBenchmarkDataset(Math.min(3000, Math.round(benchParam))));
         return true;
       }
 
@@ -3646,180 +4079,194 @@
 
       const customData = params.get("data");
       const baseDir = getBaseDirPath();
-      const candidates = customData
-        ? [customData]
-        : [`${baseDir}data.json`, `${baseDir}Data.json`];
+      const targetUrl = customData
+        ? sanitizeUrl(customData)
+        : `${baseDir}data.json`;
+      if (!targetUrl) return false;
 
-      const errors = [];
-      for (const relPath of candidates) {
-        const sep = relPath.includes("?") ? "&" : "?";
-        const url = `${relPath}${sep}_=${Date.now()}`;
-        try {
-          const res = await fetch(url, { cache: "no-store" });
-          if (!res.ok) {
-            errors.push(`${relPath} → HTTP ${res.status}`);
-            continue;
+      const sep = targetUrl.includes("?") ? "&" : "?";
+      try {
+        const res = await fetch(`${targetUrl}${sep}_=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) {
+          if (res.status !== 404 || customData) {
+            showLoadError(`Nepodařilo se načíst <b>${esc(targetUrl)}</b> (HTTP ${res.status}). Zobrazuji ukázku.`);
           }
-          const txt = await res.text();
-          let parsed;
-          try {
-            parsed = parseJsonSafe(txt);
-          } catch (parseErr) {
-            errors.push(`${relPath} → chyba syntaxe JSON (${parseErr.message})`);
-            break;
-          }
-          loadDataset(parsed);
-          hideLoadError();
-          folderModalStatus.textContent = `Načteno automaticky z ${relPath}`;
-          return true;
-        } catch (netErr) {
-          errors.push(`${relPath} → ${netErr.message || "chyba sítě"}`);
+          return false;
         }
+        const text = await res.text();
+        const parsed = parseJsonSafe(text);
+        loadDataset(parsed);
+        hideLoadError();
+        return true;
+      } catch (err) {
+        const msg = err && err.message ? err.message : String(err);
+        showLoadError(`Chyba při načítání <b>${esc(targetUrl)}</b>: ${esc(msg)}`);
+        return false;
       }
-
-      // Only show diagnostic banner on non-isolated hosts when explicit data or syntax error occurred
-      const isSyntaxErr = errors.some(e => e.includes("syntaxe JSON"));
-      const isGithubPages = /github\.io$/i.test(location.hostname);
-      if (isSyntaxErr || isGithubPages || customData) {
-        showLoadError(errors[0] || "Soubor nebyl nalezen.");
-      }
-      return false;
     }
 
     async function loadJsonFile(file) {
       try {
-        const txt = await file.text();
-        const parsed = parseJsonSafe(txt);
+        const text = await file.text();
+        const parsed = parseJsonSafe(text);
         if (!parsed.sourceName) parsed.sourceName = file.name;
         loadDataset(parsed);
         hideLoadError();
         folderModalStatus.textContent = `Načteno: ${file.name} (${activeConcepts.length} pojmů)`;
         closeFolderModal();
       } catch (err) {
-        folderModalStatus.textContent = `Chyba v ${file.name}: ${err.message}`;
+        const msg = err && err.message ? err.message : String(err);
+        folderModalStatus.textContent = `Chyba JSON (${file.name}): ${msg}`;
+        openFolderModal();
       }
     }
 
-    async function parseMarkdownAndImages(fileList) {
-      // Check if a JSON file was dropped alongside
-      for (const f of fileList) {
-        if (/\.json$/i.test(f.name) && !/embeddings\.json$/i.test(f.name)) {
-          await loadJsonFile(f);
-          return;
+    async function parseMarkdownAndImages(files) {
+      try {
+        // Release previous object URLs
+        for (const url of customImages.values()) {
+          try { URL.revokeObjectURL(url); } catch (_) {}
         }
-      }
+        customImages.clear();
 
-      // Revoke previous object URLs
-      for (const url of customImages.values()) {
-        if (url.startsWith("blob:")) URL.revokeObjectURL(url);
-      }
-      customImages.clear();
-
-      const mdFiles = [];
-      for (const f of fileList) {
-        if (/\.(png|jpe?g|webp|gif|svg)$/i.test(f.name)) {
-          const url = URL.createObjectURL(f);
-          customImages.set(f.name, url);
-          if (f.webkitRelativePath) customImages.set(f.webkitRelativePath, url);
-        } else if (/\.md$/i.test(f.name)) {
-          mdFiles.push(f);
-        }
-      }
-
-      if (mdFiles.length === 0) {
-        folderModalStatus.textContent = "Ve složce nebyly nalezeny žádné .json ani .md soubory.";
-        return;
-      }
-
-      const themesMap = new Map();
-      const concepts = [];
-      const rawWikiLinks = [];
-
-      for (const f of mdFiles) {
-        const txt = await f.text();
-        const rel = f.webkitRelativePath || f.name;
-        const folder = rel.includes("/") ? rel.split("/").slice(-2, -1)[0] : "Poznámky";
-        const themeId = `t-${slugify(folder)}`;
-        if (!themesMap.has(themeId)) {
-          themesMap.set(themeId, {
-            id: themeId,
-            label: folder,
-            color: THEME_PALETTE[themesMap.size % THEME_PALETTE.length]
-          });
-        }
-
-        const headingMatch = txt.match(/^#\s+(.+)$/m);
-        const title = headingMatch ? headingMatch[1].trim() : f.name.replace(/\.md$/i, "");
-        const id = slugify(title);
-        const bodyClean = txt
-          .replace(/^---[\s\S]*?---\s*/m, "")
-          .replace(/^#\s+.+$/m, "")
-          .trim();
-        const def = bodyClean.split(/\n\s*\n/)[0]?.replace(/[#*_`[\]]/g, "").trim() || title;
-        const imgMatch = txt.match(/!\[\[([^\]]+)\]\]|!\[[^\]]*\]\(([^)]+)\)/);
-        const image = imgMatch ? (imgMatch[1] || imgMatch[2] || "").trim() : "";
-
-        concepts.push({
-          id,
-          title,
-          theme: themeId,
-          def,
-          image,
-          source: rel
-        });
-
-        const linkRe = /\[\[([^\]|#]+)(?:\|[^\]]+)?\]\]/g;
-        let m;
-        while ((m = linkRe.exec(txt)) !== null) {
-          const targetSlug = slugify(m[1].trim());
-          if (targetSlug && targetSlug !== id) {
-            rawWikiLinks.push([id, targetSlug, "wikilink"]);
+        // Register any image assets first
+        let jsonCandidate = null;
+        const mdFiles = [];
+        for (const f of files) {
+          const rel = f.webkitRelativePath || f.name;
+          if (/\.json$/i.test(f.name) && (!jsonCandidate || /data\.json$/i.test(f.name))) {
+            jsonCandidate = f;
+          } else if (/\.(png|jpe?g|webp|gif|svg)$/i.test(f.name)) {
+            const objUrl = URL.createObjectURL(f);
+            customImages.set(f.name, objUrl);
+            customImages.set(rel, objUrl);
+          } else if (/\.md$/i.test(f.name)) {
+            mdFiles.push(f);
           }
         }
+
+        if (jsonCandidate && mdFiles.length === 0) {
+          await loadJsonFile(jsonCandidate);
+          return;
+        }
+
+        if (mdFiles.length === 0) {
+          folderModalStatus.textContent = "Ve vybrané složce nebyly nalezeny žádné soubory .md ani .json.";
+          openFolderModal();
+          return;
+        }
+
+        const concepts = [];
+        const titleToId = new Map();
+        const rawWikilinks = [];
+
+        for (const f of mdFiles) {
+          const raw = await f.text();
+          let body = raw;
+          const meta = {};
+          const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+          if (fmMatch) {
+            body = raw.slice(fmMatch[0].length);
+            fmMatch[1].split(/\r?\n/).forEach(line => {
+              const m = line.match(/^([a-zA-Z0-9_-]+)\s*:\s*(.+)$/);
+              if (m) meta[m[1].toLowerCase()] = m[2].trim().replace(/^["']|["']$/g, "");
+            });
+          }
+
+          const baseName = f.name.replace(/\.md$/i, "");
+          const h1 = body.match(/^#\s+(.+)$/m);
+          const title = meta.title || (h1 ? h1[1].trim() : baseName);
+          const id = slugify(meta.id || baseName);
+          const rel = f.webkitRelativePath || f.name;
+          const folderParts = rel.split("/").filter(Boolean);
+          const theme = meta.theme || (folderParts.length > 2 ? slugify(folderParts[folderParts.length - 2]) : "t-poznamky");
+
+          // Extract [[wikilinks]]
+          const wikiRe = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
+          let wm;
+          while ((wm = wikiRe.exec(body)) !== null) {
+            rawWikilinks.push([id, wm[1].trim(), wm[2] ? wm[2].trim() : ""]);
+          }
+
+          const cleanLines = body
+            .replace(/^#\s+.+$/m, "")
+            .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target, alias) => alias || target)
+            .split(/\r?\n/)
+            .map(l => l.trim())
+            .filter(Boolean);
+
+          const def = meta.def || cleanLines.find(l => !l.startsWith("-") && !l.startsWith("*") && !l.startsWith("!")) || "";
+          const facts = cleanLines
+            .filter(l => /^[-*]\s+/.test(l))
+            .map(l => l.replace(/^[-*]\s+/, "").trim())
+            .slice(0, 8);
+
+          const imgMatch = body.match(/!\[\[([^\]]+)\]\]|!\[[^\]]*\]\(([^)]+)\)/);
+          const image = meta.image || (imgMatch ? (imgMatch[1] || imgMatch[2]).trim() : "");
+
+          concepts.push({
+            id,
+            title,
+            en: meta.en || "",
+            theme,
+            predmet: meta.predmet ? meta.predmet.split(/[,;]/).map(s => s.trim()).filter(Boolean) : ["poznámky"],
+            def,
+            facts,
+            image,
+            source: rel
+          });
+          titleToId.set(normalize(title), id);
+          titleToId.set(normalize(baseName), id);
+        }
+
+        const edges = [];
+        for (const [srcId, targetRaw, why] of rawWikilinks) {
+          const targetId = titleToId.get(normalize(targetRaw)) || slugify(targetRaw);
+          if (targetId && targetId !== srcId) {
+            edges.push([srcId, targetId, why]);
+          }
+        }
+
+        const rootName = (mdFiles[0].webkitRelativePath || "Lokální složka").split("/")[0] || "Lokální složka";
+        loadDataset({
+          sourceName: rootName,
+          themes: [],
+          concepts,
+          frontier: [],
+          edges
+        });
+        hideLoadError();
+        closeFolderModal();
+      } catch (err) {
+        const msg = err && err.message ? err.message : String(err);
+        folderModalStatus.textContent = `Chyba při čtení složky: ${msg}`;
+        openFolderModal();
       }
-
-      loadDataset({
-        sourceName: `Markdown složka (${mdFiles.length})`,
-        themes: Array.from(themesMap.values()),
-        concepts,
-        edges: rawWikiLinks,
-        frontier: []
-      });
-      hideLoadError();
-      folderModalStatus.textContent = `Načteno ${concepts.length} poznámek (.md)`;
-      closeFolderModal();
-    }
-
-    function loadDemoData() {
-      loadDataset({
-        sourceName: "Ukázková mapa",
-        themes: DEMO_THEMES,
-        concepts: DEMO_CONCEPTS,
-        frontier: DEMO_FRONTIER,
-        edges: DEMO_EDGES
-      });
-    }
-
-    function openFolderModal() {
-      state.folderModalOpen = true;
-      folderModalLayer.classList.add("open");
-      folderModalLayer.setAttribute("aria-hidden", "false");
-    }
-
-    function closeFolderModal() {
-      state.folderModalOpen = false;
-      folderModalLayer.classList.remove("open");
-      folderModalLayer.setAttribute("aria-hidden", "true");
     }
 
     /* =====================================================================
-       Responsive Detection & Animation Loop
+       Responsive Mobile Mode, Visual Viewport & Main Animation Loop
        ===================================================================== */
     function detectMobileMode() {
+      const w = window.innerWidth || document.documentElement.clientWidth || 1200;
       const coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
-      const narrow = window.innerWidth <= 820;
-      state.isMobile = Boolean(coarse || narrow);
-      document.body.classList.toggle("mobile-mode", state.isMobile);
+      const nextMobile = w <= 820 || (coarse && w <= 1024);
+      if (nextMobile !== state.isMobile) {
+        state.isMobile = nextMobile;
+        document.body.classList.toggle("mobile-mode", nextMobile);
+        if (state.searchQuery) {
+          if (nextMobile) {
+            state.searchSlots.clear();
+            searchLabelsContainer.innerHTML = "";
+            renderMobileSearchUI();
+          } else {
+            renderDesktopSearchUI();
+          }
+        }
+        requestRender();
+      } else {
+        document.body.classList.toggle("mobile-mode", state.isMobile);
+      }
     }
 
     function updateVisualViewport() {
@@ -3832,8 +4279,8 @@
       }
       document.documentElement.style.setProperty("--vv-height", `${Math.round(vv.height)}px`);
       document.documentElement.style.setProperty("--vv-top", `${Math.round(vv.offsetTop)}px`);
-      const kbOpen = (window.innerHeight - vv.height) > 120;
-      document.body.classList.toggle("keyboard-open", kbOpen);
+      const layoutH = window.innerHeight || document.documentElement.clientHeight || vv.height;
+      document.body.classList.toggle("keyboard-open", layoutH - vv.height > 120);
     }
 
     function requestRender() {
@@ -3843,39 +4290,92 @@
       }
     }
 
-    function mainLoop() {
+    function mainLoop(now) {
       state.rafId = null;
       let keepRunning = false;
-      const now = performance.now();
 
       if (state.simAlpha > 0.01 || state.simAlphaTarget > 0 || state.draggedNode || now < state.simHoldUntil) {
         if (state.draggedNode) {
-          state.simAlpha = Math.max(state.simAlpha, 0.78);
-          state.simHoldUntil = now + 2800;
-          state.simCalmFrames = 0;
-        } else if (now < state.simHoldUntil) {
-          // Keep full attractive spring strength active until stretched links fully pull home
-          state.simAlpha = Math.max(0.60, state.simAlpha * 0.996);
-        } else {
-          // Gently taper only after hold window to prevent endless collision micro-jitter
-          state.simAlpha *= 0.95;
+          state.simAlpha = Math.max(state.simAlpha, state.simAlphaTarget);
+        } else if (now >= state.simHoldUntil) {
+          state.simAlpha += (state.simAlphaTarget - state.simAlpha) * 0.045;
         }
-
         const maxDisp = stepPhysics(Math.max(0.05, state.simAlpha), 3);
         state.needsRender = true;
 
         if (!state.draggedNode && maxDisp < 0.035) {
           state.simCalmFrames++;
+          if (state.simCalmFrames >= 12) {
+            state.simAlpha = 0;
+            state.simHoldUntil = 0;
+            state.simCalmFrames = 0;
+          } else {
+            keepRunning = true;
+          }
         } else {
           state.simCalmFrames = 0;
+          if (state.simAlpha > 0.01 || state.simAlphaTarget > 0 || state.draggedNode || now < state.simHoldUntil) {
+            keepRunning = true;
+          }
+        }
+      }
+
+      // Smoothly animate pulled-out search nodes with damped spring motion to/from the Search Oval
+      if (state.searchAnimActive) {
+        const desktopSearchVisible = Boolean(state.searchQuery) && !state.isMobile && !state.openCardId;
+        let stillMoving = false;
+        const snapEps = 0.35 / Math.max(0.25, state.cam.scale);
+        const velEps = 0.08 / Math.max(0.25, state.cam.scale);
+
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          if (!n._pullActive) continue;
+
+          let tx = n.x;
+          let ty = n.y;
+          let targetT = 0;
+          let returning = true;
+
+          if (desktopSearchVisible && state.searchSlots.has(n.id)) {
+            const slot = state.searchSlots.get(n.id);
+            const tw = screenToWorld(slot.sx, slot.sy);
+            tx = tw.x;
+            ty = tw.y;
+            targetT = 1;
+            returning = false;
+          }
+
+          const dx = tx - n.dispX;
+          const dy = ty - n.dispY;
+          const dist = Math.hypot(dx, dy);
+
+          // Critically-damped smooth spring feel for gliding into oval & retracting home
+          const stiff = returning ? 0.14 : 0.17;
+          const damp = returning ? 0.66 : 0.64;
+          n.dispVx = (n.dispVx + dx * stiff) * damp;
+          n.dispVy = (n.dispVy + dy * stiff) * damp;
+          n.dispX += n.dispVx;
+          n.dispY += n.dispVy;
+          n._pullT += (targetT - n._pullT) * (returning ? 0.16 : 0.20);
+
+          const spd = Math.hypot(n.dispVx, n.dispVy);
+          if (dist < snapEps && spd < velEps && Math.abs(targetT - n._pullT) < 0.01) {
+            n.dispX = tx;
+            n.dispY = ty;
+            n.dispVx = 0;
+            n.dispVy = 0;
+            n._pullT = targetT;
+            if (returning) n._pullActive = false;
+          } else {
+            stillMoving = true;
+          }
         }
 
-        if (!state.draggedNode && (state.simCalmFrames >= 14 || (now >= state.simHoldUntil && state.simAlpha < 0.01))) {
-          state.simAlpha = 0;
-          state.simAlphaTarget = 0;
-          state.simHoldUntil = 0;
-        } else {
+        state.needsRender = true;
+        if (stillMoving) {
           keepRunning = true;
+        } else if (!desktopSearchVisible) {
+          state.searchAnimActive = false;
         }
       }
 
@@ -3913,10 +4413,16 @@
        Event Wiring (Mouse, Touch, Pinch, Keyboard Search, Drag-Drop)
        ===================================================================== */
     function bindEvents() {
+      let wheelBoundTimer = null;
+
       window.addEventListener("resize", () => {
         detectMobileMode();
         updateVisualViewport();
         resizeCanvases();
+        if (state.searchQuery && !state.isMobile && !state.openCardId) {
+          computeDesktopSearchSlots();
+        }
+        ensureCameraInBounds(false);
       });
 
       if (window.visualViewport) {
@@ -3995,15 +4501,32 @@
           } else if (draggingPan) {
             state.cam.x -= dx / state.cam.scale;
             state.cam.y -= dy / state.cam.scale;
+            clampCameraOverscroll();
+            if (state.searchQuery && !state.isMobile && !state.openCardId) {
+              state.searchAnimActive = true;
+            }
             requestRender();
           }
           return;
         }
 
-        if (state.isMobile || state.openCardId || state.folderModalOpen || state.searchQuery) {
-          if (state.hoveredNode) {
+        if (state.isMobile || state.openCardId || state.folderModalOpen) {
+          if (state.hoveredNode || state.searchHoveredId) {
             state.hoveredNode = null;
+            state.searchHoveredId = null;
             edgesCanvas.classList.remove("pointer");
+            requestRender();
+          }
+          return;
+        }
+
+        if (state.searchQuery) {
+          if (state.hoveredNode) state.hoveredNode = null;
+          const hit = findNodeAtScreen(ev.clientX, ev.clientY);
+          const nextHoverId = (hit && state.searchSlots.has(hit.id)) ? hit.id : null;
+          if (nextHoverId !== state.searchHoveredId) {
+            state.searchHoveredId = nextHoverId;
+            edgesCanvas.classList.toggle("pointer", !!nextHoverId);
             requestRender();
           }
           return;
@@ -4021,6 +4544,7 @@
         if (Date.now() - lastTouchTime < 500) return;
         if (!pointerDown) return;
         const wasClick = movedDist < 6;
+        const wasPanning = draggingPan;
         const pending = state.pendingDragNode;
         const dragged = state.draggedNode;
         pointerDown = false;
@@ -4042,11 +4566,18 @@
           if (pending) {
             openConceptCard(pending.id);
           } else if (state.searchQuery && !state.isMobile) {
-            clearSearch();
+            const hit = findNodeAtScreen(ev.clientX, ev.clientY);
+            if (hit && state.searchSlots.has(hit.id)) {
+              openConceptCard(hit.id);
+            } else {
+              clearSearch();
+            }
           } else if (!dragged) {
             const hit = findNodeAtScreen(ev.clientX, ev.clientY);
             if (hit) openConceptCard(hit.id);
           }
+        } else if (wasPanning) {
+          ensureCameraInBounds(true);
         }
       });
 
@@ -4058,11 +4589,13 @@
           state.simCalmFrames = 0;
           requestRender();
         }
+        const wasPanning = draggingPan;
         pointerDown = false;
         draggingPan = false;
         state.pendingDragNode = null;
         state.draggedNode = null;
         edgesCanvas.classList.remove("panning");
+        if (wasPanning) ensureCameraInBounds(true);
       });
 
       edgesCanvas.addEventListener("wheel", ev => {
@@ -4079,7 +4612,14 @@
         const after = screenToWorld(sx, sy);
         state.cam.x += before.x - after.x;
         state.cam.y += before.y - after.y;
+        clampCameraOverscroll();
+        if (state.searchQuery && !state.isMobile && !state.openCardId) {
+          state.searchAnimActive = true;
+        }
         requestRender();
+
+        clearTimeout(wheelBoundTimer);
+        wheelBoundTimer = setTimeout(() => ensureCameraInBounds(true), 180);
       }, { passive: false });
 
       let touchState = {
@@ -4138,6 +4678,7 @@
           touchState.lastY = t.clientY;
           state.cam.x -= dx / state.cam.scale;
           state.cam.y -= dy / state.cam.scale;
+          clampCameraOverscroll();
           requestRender();
         } else if (touchState.mode === "pinch" && ev.touches.length === 2) {
           const rect = edgesCanvas.getBoundingClientRect();
@@ -4153,6 +4694,7 @@
           state.cam.y += before.y - after.y;
           state.cam.x -= (midX - touchState.midX) / state.cam.scale;
           state.cam.y -= (midY - touchState.midY) / state.cam.scale;
+          clampCameraOverscroll();
           touchState.dist = newDist;
           touchState.midX = midX;
           touchState.midY = midY;
@@ -4162,6 +4704,7 @@
 
       edgesCanvas.addEventListener("touchend", ev => {
         lastTouchTime = Date.now();
+        let openedCard = false;
         if (touchState.mode === "pan" && ev.touches.length === 0) {
           const dt = Date.now() - touchState.startTime;
           if (touchState.maxDist < 18 && dt < 500) {
@@ -4172,9 +4715,11 @@
             if (hit) {
               ev.preventDefault();
               openConceptCard(hit.id);
+              openedCard = true;
             }
           }
           touchState.mode = "none";
+          if (!openedCard) ensureCameraInBounds(true);
         } else if (touchState.mode === "pinch" && ev.touches.length === 1) {
           const t = ev.touches[0];
           touchState = {
@@ -4187,12 +4732,14 @@
           };
         } else if (ev.touches.length === 0) {
           touchState.mode = "none";
+          ensureCameraInBounds(true);
         }
       }, { passive: false });
 
       edgesCanvas.addEventListener("touchcancel", () => {
         lastTouchTime = Date.now();
         touchState.mode = "none";
+        ensureCameraInBounds(true);
       }, { passive: true });
 
       // Keyboard: Ctrl+O modal, Esc, Desktop Ambient Type-to-Search
@@ -4232,7 +4779,7 @@
 
         if ((ev.key === "ArrowDown" || ev.key === "ArrowRight") && state.searchMatches.length > 0) {
           ev.preventDefault();
-          state.searchSelectedIdx = (state.searchSelectedIdx + 1) % Math.min(state.searchMatches.length, 14);
+          state.searchSelectedIdx = (state.searchSelectedIdx + 1) % Math.min(state.searchMatches.length, 12);
           positionDesktopSearchLabels();
           requestRender();
           return;
@@ -4240,7 +4787,7 @@
 
         if ((ev.key === "ArrowUp" || ev.key === "ArrowLeft") && state.searchMatches.length > 0) {
           ev.preventDefault();
-          const lim = Math.min(state.searchMatches.length, 14);
+          const lim = Math.min(state.searchMatches.length, 12);
           state.searchSelectedIdx = (state.searchSelectedIdx - 1 + lim) % lim;
           positionDesktopSearchLabels();
           requestRender();
