@@ -1632,12 +1632,15 @@
     let coreRadius = 600;
     let coreCx = WORLD_CX;
     let coreCy = WORLD_CY;
+    let maxNodeR = 20;
+    let colPad = 14;
 
     const state = {
       cam: { x: WORLD_CX, y: WORLD_CY, scale: 0.68 },
       camTarget: null,
       cameraAnimActive: false,
       hoveredNode: null,
+      pendingDragNode: null,
       draggedNode: null,
       openCardId: null,
       cardOpenedAt: 0,
@@ -1652,7 +1655,10 @@
       dirHandle: null,
       sourceName: "Ukázka",
       isMobile: false,
-      physicsEnergy: 0,
+      simAlpha: 0,
+      simAlphaTarget: 0,
+      simHoldUntil: 0,
+      simCalmFrames: 0,
       needsRender: true,
       rafId: null
     };
@@ -2247,7 +2253,10 @@
       const minR = dense ? 3.2 : 4.2;
       const maxR = dense ? 14.5 : 20.0;
       const halfSat = dense ? 7.0 : 5.5;
-      nodes.forEach(n => {
+      colPad = dense ? 7 : 10;
+      maxNodeR = 0;
+      nodes.forEach((n, idx) => {
+        n._idx = idx;
         const d = Math.max(0, n.degree || 0);
         if (n.isFrontier) {
           const fMin = dense ? 4.2 : 5.0;
@@ -2256,101 +2265,126 @@
         } else {
           n.r = minR + (maxR - minR) * (d / (d + halfSat));
         }
+        if (n.r > maxNodeR) maxNodeR = n.r;
       });
 
-      // Build compact filled archipelago of theme centers (no hollow center!)
+      // Build compact filled archipelago of theme centers for initial layout only (no static anchors)
       buildThemeArchipelago(themeCounts, dense);
 
-      // Place core nodes in compact golden-angle spirals around their theme centers
-      const themePlaced = new Map();
+      // Place highest-degree hubs centrally inside each cluster with crisp spacing
       const goldenAngle = 2.399963229728653;
-      const nodeSpacing = dense ? 17 : 26;
+      const nodeSpacing = dense ? 22 : 30;
+      const byThemeSorted = new Map();
       activeConcepts.forEach(n => {
-        const tc = themeCenters.find(t => t.id === n.theme) || { x: WORLD_CX, y: WORLD_CY };
-        const idx = themePlaced.get(n.theme) || 0;
-        themePlaced.set(n.theme, idx + 1);
-        const rad = idx === 0 ? 0 : nodeSpacing * Math.sqrt(idx);
-        const ang = idx * goldenAngle;
-        n.x = tc.x + Math.cos(ang) * rad;
-        n.y = tc.y + Math.sin(ang) * rad;
-        n.vx = 0;
-        n.vy = 0;
+        let arr = byThemeSorted.get(n.theme);
+        if (!arr) { arr = []; byThemeSorted.set(n.theme, arr); }
+        arr.push(n);
+      });
+      byThemeSorted.forEach((list, tid) => {
+        const tc = themeCenters.find(t => t.id === tid) || { x: WORLD_CX, y: WORLD_CY };
+        list.sort((a, b) => (b.degree - a.degree) || (b.r - a.r));
+        list.forEach((n, idx) => {
+          const rad = idx === 0 ? 0 : nodeSpacing * Math.sqrt(idx) + n.r * 0.5;
+          const ang = idx * goldenAngle;
+          n.x = tc.x + Math.cos(ang) * rad;
+          n.y = tc.y + Math.sin(ang) * rad;
+          n.vx = 0;
+          n.vy = 0;
+        });
       });
 
-      // Compute core bounds to size the outer frontier boundary tightly
-      let maxDist = 140;
-      coreCx = WORLD_CX;
-      coreCy = WORLD_CY;
-      if (activeConcepts.length > 0) {
-        let sx = 0, sy = 0;
-        for (const n of activeConcepts) { sx += n.x; sy += n.y; }
-        coreCx = sx / activeConcepts.length;
-        coreCy = sy / activeConcepts.length;
-        for (const n of activeConcepts) {
-          const d = Math.hypot(n.x - coreCx, n.y - coreCy) + n.r;
-          if (d > maxDist) maxDist = d;
-        }
-      }
-      coreRadius = maxDist + (dense ? 95 : 110);
-
-      // Position frontier nodes angularly toward their connected core neighbors + evenly separate overlaps
       const frontierNodes = nodes.filter(n => n.isFrontier);
-      const fEntries = frontierNodes.map((fn, idx) => {
-        const nbMap = adj.get(fn.id);
-        let ax = 0, ay = 0, cnt = 0;
-        if (nbMap) {
-          for (const nbId of nbMap.keys()) {
-            const nb = nodeMap.get(nbId);
-            if (nb && !nb.isFrontier) {
-              ax += nb.x - coreCx;
-              ay += nb.y - coreCy;
-              cnt++;
+
+      // Helper to fit outer dashed ring around core nodes and seat frontier nodes without overlap
+      const placeFrontierRing = () => {
+        let maxDist = 140;
+        coreCx = WORLD_CX;
+        coreCy = WORLD_CY;
+        if (activeConcepts.length > 0) {
+          let sx = 0, sy = 0;
+          for (const n of activeConcepts) { sx += n.x; sy += n.y; }
+          coreCx = sx / activeConcepts.length;
+          coreCy = sy / activeConcepts.length;
+          for (const n of activeConcepts) {
+            const d = Math.hypot(n.x - coreCx, n.y - coreCy) + n.r;
+            if (d > maxDist) maxDist = d;
+          }
+        }
+        coreRadius = maxDist + (dense ? 75 : 88);
+
+        const fEntries = frontierNodes.map((fn, idx) => {
+          const nbMap = adj.get(fn.id);
+          let ax = 0, ay = 0, cnt = 0;
+          if (nbMap) {
+            for (const nbId of nbMap.keys()) {
+              const nb = nodeMap.get(nbId);
+              if (nb && !nb.isFrontier) {
+                ax += nb.x - coreCx;
+                ay += nb.y - coreCy;
+                cnt++;
+              }
+            }
+          }
+          const angle = cnt > 0
+            ? Math.atan2(ay, ax)
+            : (idx / Math.max(1, frontierNodes.length)) * Math.PI * 2 - Math.PI / 2;
+          return { node: fn, angle };
+        });
+
+        if (fEntries.length > 1) {
+          fEntries.sort((a, b) => a.angle - b.angle);
+          const minAng = Math.min(0.42, (Math.PI * 2) / (fEntries.length * 1.25));
+          for (let iter = 0; iter < 18; iter++) {
+            for (let i = 0; i < fEntries.length; i++) {
+              const cur = fEntries[i];
+              const nxt = fEntries[(i + 1) % fEntries.length];
+              let diff = nxt.angle - cur.angle;
+              if (i === fEntries.length - 1) diff += Math.PI * 2;
+              if (diff < minAng) {
+                const push = (minAng - diff) * 0.5;
+                cur.angle -= push;
+                nxt.angle += push;
+              }
             }
           }
         }
-        const angle = cnt > 0
-          ? Math.atan2(ay, ax)
-          : (idx / Math.max(1, frontierNodes.length)) * Math.PI * 2 - Math.PI / 2;
-        return { node: fn, angle };
-      });
 
-      if (fEntries.length > 1) {
-        fEntries.sort((a, b) => a.angle - b.angle);
-        const minAng = Math.min(0.42, (Math.PI * 2) / (fEntries.length * 1.25));
-        for (let iter = 0; iter < 16; iter++) {
-          for (let i = 0; i < fEntries.length; i++) {
-            const cur = fEntries[i];
-            const nxt = fEntries[(i + 1) % fEntries.length];
-            let diff = nxt.angle - cur.angle;
-            if (i === fEntries.length - 1) diff += Math.PI * 2;
-            if (diff < minAng) {
-              const push = (minAng - diff) * 0.5;
-              cur.angle -= push;
-              nxt.angle += push;
-            }
-          }
+        for (const item of fEntries) {
+          item.node.x = coreCx + Math.cos(item.angle) * coreRadius;
+          item.node.y = coreCy + Math.sin(item.angle) * coreRadius;
+          item.node.vx = 0;
+          item.node.vy = 0;
         }
+      };
+
+      // Phase 1: Seat frontier ring and run organic expansion + overlap-free relaxation
+      placeFrontierRing();
+      const phase1Steps = dense ? 65 : 95;
+      for (let i = 0; i < phase1Steps; i++) {
+        const a = 0.85 - (i / phase1Steps) * 0.25;
+        stepPhysics(a, 3);
       }
 
-      for (const item of fEntries) {
-        item.node.x = coreCx + Math.cos(item.angle) * coreRadius;
-        item.node.y = coreCy + Math.sin(item.angle) * coreRadius;
-        item.node.vx = 0;
-        item.node.vy = 0;
+      // Phase 2: Re-fit outer dashed ring snugly around expanded core & finish crisp settle
+      placeFrontierRing();
+      const phase2Steps = dense ? 30 : 45;
+      for (let i = 0; i < phase2Steps; i++) {
+        const a = 0.65 - (i / phase2Steps) * 0.15;
+        stepPhysics(a, 3);
       }
+      resolveCollisions(4);
 
-      // Warm-up physics synchronously so initial render is immediately crisp and settled
-      state.physicsEnergy = 1.0;
-      const warmupSteps = dense ? 40 : 65;
-      for (let i = 0; i < warmupSteps; i++) {
-        stepPhysics(0.85);
-      }
-      state.physicsEnergy = 0.28;
+      // Keep strong Obsidian-style tension live until initial equilibrium truly settles
+      state.simAlpha = 0.52;
+      state.simAlphaTarget = 0;
+      state.simHoldUntil = performance.now() + 1800;
+      state.simCalmFrames = 0;
 
       // Update UI metadata & reset transient view states
       state.sourceName = String(raw.sourceName || "Mapa znalostí");
       folderSourceName.textContent = `${state.sourceName} · ${activeConcepts.length} pojmů`;
       state.hoveredNode = null;
+      state.pendingDragNode = null;
       state.draggedNode = null;
       closeConceptCard(true);
       clearSearch(true);
@@ -2368,20 +2402,20 @@
       const T = activeThemes.length;
       const goldenAngle = 2.399963229728653;
 
-      // Build initial compact filled sunflower layout
+      // Build initial compact filled sunflower layout with space for larger hubs
       themeCenters = activeThemes.map((th, i) => {
         const count = themeCounts.get(th.id) || 1;
-        const clusterR = Math.max(46, Math.sqrt(count) * (dense ? 21 : 27));
+        const clusterR = Math.max(50, Math.sqrt(count) * (dense ? 25 : 30));
         let x = WORLD_CX;
         let y = WORLD_CY;
         if (T === 2) {
-          x = WORLD_CX + (i === 0 ? -130 : 130);
+          x = WORLD_CX + (i === 0 ? -150 : 150);
         } else if (T === 3) {
           const a = -Math.PI / 2 + (i * Math.PI * 2) / 3;
-          x = WORLD_CX + Math.cos(a) * 145;
-          y = WORLD_CY + Math.sin(a) * 145;
+          x = WORLD_CX + Math.cos(a) * 160;
+          y = WORLD_CY + Math.sin(a) * 160;
         } else if (T > 3) {
-          const step = dense ? 145 : 165;
+          const step = dense ? 155 : 175;
           const r = i === 0 ? 0 : step * Math.sqrt(i + 0.35);
           const a = i * goldenAngle;
           x = WORLD_CX + Math.cos(a) * r;
@@ -2421,17 +2455,17 @@
         // Pairwise separation + mild centering
         for (let i = 0; i < T; i++) {
           const a = themeCenters[i];
-          a.vx += (WORLD_CX - a.x) * 0.018;
-          a.vy += (WORLD_CY - a.y) * 0.018;
+          a.vx += (WORLD_CX - a.x) * 0.016;
+          a.vy += (WORLD_CY - a.y) * 0.016;
 
           for (let j = i + 1; j < T; j++) {
             const b = themeCenters[j];
             const dx = b.x - a.x;
             const dy = b.y - a.y;
             const dist = Math.hypot(dx, dy) || 0.01;
-            const minSep = (a.r + b.r) * 1.24 + (dense ? 22 : 34);
+            const minSep = (a.r + b.r) * 1.12 + (dense ? 20 : 28);
             if (dist < minSep) {
-              const push = ((minSep - dist) / dist) * 0.32;
+              const push = ((minSep - dist) / dist) * 0.34;
               const fx = dx * push;
               const fy = dy * push;
               a.vx -= fx; a.vy -= fy;
@@ -2448,7 +2482,7 @@
           const dx = b.x - a.x;
           const dy = b.y - a.y;
           const dist = Math.hypot(dx, dy) || 1;
-          const target = (a.r + b.r) * 1.35 + 36;
+          const target = (a.r + b.r) * 1.2 + 24;
           if (dist > target) {
             const pull = Math.min(0.06, 0.008 * Math.log1p(w)) * ((dist - target) / dist);
             const fx = dx * pull;
@@ -2515,73 +2549,177 @@
     }
 
     /* =====================================================================
-       Spatial-Grid O(N) Physics Engine (Radius-Aware Hub Spacing)
+       Obsidian-Style Force Engine (No Home Anchors + Strict Zero Overlap)
        ===================================================================== */
-    function stepPhysics(alpha) {
+    function resolveCollisions(iterations = 2) {
       const nLen = nodes.length;
-      if (nLen === 0) return false;
+      if (nLen < 2) return;
 
-      const dense = nLen > 350;
-      const cellSize = dense ? 64 : 96;
+      const cellSize = Math.max(36, Math.ceil(maxNodeR * 2 + colPad + 2));
       const grid = new Map();
 
-      // Insert nodes into spatial hash grid
+      for (let iter = 0; iter < iterations; iter++) {
+        grid.clear();
+        for (let i = 0; i < nLen; i++) {
+          const n = nodes[i];
+          const gx = Math.floor(n.x / cellSize);
+          const gy = Math.floor(n.y / cellSize);
+          const key = ((gx + 32768) << 16) | ((gy + 32768) & 0xffff);
+          let bucket = grid.get(key);
+          if (!bucket) { bucket = []; grid.set(key, bucket); }
+          bucket.push(n);
+        }
+
+        for (let i = 0; i < nLen; i++) {
+          const a = nodes[i];
+          const gx = Math.floor(a.x / cellSize);
+          const gy = Math.floor(a.y / cellSize);
+
+          for (let ox = -1; ox <= 1; ox++) {
+            for (let oy = -1; oy <= 1; oy++) {
+              const key = ((gx + ox + 32768) << 16) | ((gy + oy + 32768) & 0xffff);
+              const bucket = grid.get(key);
+              if (!bucket) continue;
+              for (let k = 0; k < bucket.length; k++) {
+                const b = bucket[k];
+                if (b._idx <= a._idx) continue;
+
+                let dx = b.x - a.x;
+                let dy = b.y - a.y;
+                const minDist = a.r + b.r + colPad;
+                let d2 = dx * dx + dy * dy;
+                if (d2 >= minDist * minDist) continue;
+
+                let dist = Math.sqrt(d2);
+                if (dist < 0.001) {
+                  const ang = ((a._idx * 2.39996 + b._idx * 0.71) % (Math.PI * 2));
+                  dx = Math.cos(ang);
+                  dy = Math.sin(ang);
+                  dist = 1;
+                }
+
+                const nx = dx / dist;
+                const ny = dy / dist;
+                const overlap = minDist - dist;
+
+                let wa, wb;
+                if (a === state.draggedNode) {
+                  wa = 0; wb = 1;
+                } else if (b === state.draggedNode) {
+                  wa = 1; wb = 0;
+                } else {
+                  // Heavier hubs shift slightly less than smaller satellite nodes
+                  const sumR = a.r + b.r || 1;
+                  wa = b.r / sumR;
+                  wb = a.r / sumR;
+                }
+
+                a.x -= nx * overlap * wa;
+                a.y -= ny * overlap * wa;
+                b.x += nx * overlap * wb;
+                b.y += ny * overlap * wb;
+
+                // Dampen inward collision velocity so circles slide smoothly around each other
+                const rvx = b.vx - a.vx;
+                const rvy = b.vy - a.vy;
+                const vn = rvx * nx + rvy * ny;
+                if (vn < 0) {
+                  const imp = -vn * 0.82;
+                  a.vx -= nx * imp * wa;
+                  a.vy -= ny * imp * wa;
+                  b.vx += nx * imp * wb;
+                  b.vy += ny * imp * wb;
+                }
+              }
+            }
+          }
+        }
+
+        // Keep frontier nodes seated smoothly along the dashed ring & strip radial velocity
+        for (let i = 0; i < nLen; i++) {
+          const n = nodes[i];
+          if (!n.isFrontier) continue;
+          const dx = n.x - coreCx;
+          const dy = n.y - coreCy;
+          const dist = Math.hypot(dx, dy) || 1;
+          const rx = dx / dist;
+          const ry = dy / dist;
+          n.x = coreCx + rx * coreRadius;
+          n.y = coreCy + ry * coreRadius;
+          const vr = n.vx * rx + n.vy * ry;
+          n.vx -= rx * vr;
+          n.vy -= ry * vr;
+        }
+      }
+    }
+
+    function stepPhysics(alpha, colIterations = 3) {
+      const nLen = nodes.length;
+      if (nLen === 0) return 0;
+
+      // Record previous positions to measure true post-collision settling displacement
       for (let i = 0; i < nLen; i++) {
         const n = nodes[i];
-        const gx = Math.floor(n.x / cellSize);
-        const gy = Math.floor(n.y / cellSize);
-        const key = `${gx},${gy}`;
+        n._px = n.x;
+        n._py = n.y;
+      }
+
+      const dense = nLen > 350;
+      // Focused repulsion range so springs keep connected clusters cohesive and taut
+      const repRange = dense ? 115 : 175;
+      const chargeStrength = dense ? 680 : 1050;
+      const grid = new Map();
+
+      for (let i = 0; i < nLen; i++) {
+        const n = nodes[i];
+        const gx = Math.floor(n.x / repRange);
+        const gy = Math.floor(n.y / repRange);
+        const key = ((gx + 32768) << 16) | ((gy + 32768) & 0xffff);
         let bucket = grid.get(key);
-        if (!bucket) {
-          bucket = [];
-          grid.set(key, bucket);
-        }
+        if (!bucket) { bucket = []; grid.set(key, bucket); }
         bucket.push(n);
       }
 
-      const tcById = new Map(themeCenters.map(t => [t.id, t]));
-
-      // 1. Local pairwise repulsion & collision separation via 3x3 neighbor cells
+      // 1. Balanced short/mid-range charge repulsion (prevents crowding without loosening bonds)
+      const repRangeSq = repRange * repRange;
       for (let i = 0; i < nLen; i++) {
         const a = nodes[i];
-        const gx = Math.floor(a.x / cellSize);
-        const gy = Math.floor(a.y / cellSize);
+        const gx = Math.floor(a.x / repRange);
+        const gy = Math.floor(a.y / repRange);
 
         for (let ox = -1; ox <= 1; ox++) {
           for (let oy = -1; oy <= 1; oy++) {
-            const bucket = grid.get(`${gx + ox},${gy + oy}`);
+            const key = ((gx + ox + 32768) << 16) | ((gy + oy + 32768) & 0xffff);
+            const bucket = grid.get(key);
             if (!bucket) continue;
             for (let k = 0; k < bucket.length; k++) {
               const b = bucket[k];
-              if (b === a) continue;
+              if (b._idx <= a._idx) continue;
+
               const dx = b.x - a.x;
               const dy = b.y - a.y;
               let d2 = dx * dx + dy * dy;
-              if (d2 === 0) d2 = 0.01;
-              const minSep = (a.r + b.r) * 1.85 + (dense ? 6 : 12);
-              const repRange = minSep * 2.1;
-              if (d2 > repRange * repRange) continue;
+              if (d2 >= repRangeSq) continue;
+              if (d2 < 0.01) d2 = 0.01;
 
               const dist = Math.sqrt(d2);
-              let force = 0;
-              if (dist < minSep) {
-                force = ((minSep - dist) / minSep) * 1.8;
-              } else {
-                force = (1 - dist / repRange) * 0.22;
-              }
-              const fx = (dx / dist) * force * alpha;
-              const fy = (dy / dist) * force * alpha;
-              if (a !== state.draggedNode) {
-                a.vx -= fx;
-                a.vy -= fy;
-              }
+              const t = 1 - dist / repRange;
+              const charge = chargeStrength * (0.7 + (a.r + b.r) * 0.04);
+              const force = (charge / (d2 + 260)) * t * alpha;
+              const fx = (dx / dist) * force;
+              const fy = (dy / dist) * force;
+
+              if (a !== state.draggedNode) { a.vx -= fx; a.vy -= fy; }
+              if (b !== state.draggedNode) { b.vx += fx; b.vy += fy; }
             }
           }
         }
       }
 
-      // 2. Intra-island spring forces
-      const kIsland = dense ? 0.032 : 0.045;
+      // 2. Strong taut intra-island spring links (always pull connected nodes snugly together)
+      const kIsland = dense ? 0.16 : 0.21;
+      const islandGap = dense ? 13 : 18;
+      const islandClamp = dense ? 22 : 26;
       for (let i = 0; i < islandLinks.length; i++) {
         const lk = islandLinks[i];
         const a = lk.source;
@@ -2589,32 +2727,56 @@
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const dist = Math.hypot(dx, dy) || 0.1;
-        const rest = a.r + b.r + (dense ? 18 : 28);
-        const diff = (dist - rest) * kIsland * alpha;
+        const rest = a.r + b.r + islandGap;
+        const diff = Math.max(-islandClamp, Math.min(islandClamp, (dist - rest) * kIsland * alpha));
         const fx = (dx / dist) * diff;
         const fy = (dy / dist) * diff;
         if (a !== state.draggedNode) { a.vx += fx; a.vy += fy; }
         if (b !== state.draggedNode) { b.vx -= fx; b.vy -= fy; }
       }
 
-      // 3. Gentle cross-island orientation pull (keeps related nodes near the facing rim)
-      const kBridge = 0.0022;
+      // 3. Firm cross-island bridge links & frontier springs (entire web stays cohesively tethered)
+      const kBridge = dense ? 0.048 : 0.075;
+      const bridgeGap = dense ? 52 : 68;
+      const bridgeClamp = dense ? 16 : 18;
+      const kFrontier = dense ? 0.045 : 0.065;
       for (let i = 0; i < bridgeLinks.length; i++) {
         const lk = bridgeLinks[i];
         const a = lk.source;
         const b = lk.target;
         const dx = b.x - a.x;
         const dy = b.y - a.y;
-        const dist = Math.hypot(dx, dy) || 1;
-        const fx = (dx / dist) * Math.min(dist, 240) * kBridge * alpha;
-        const fy = (dy / dist) * Math.min(dist, 240) * kBridge * alpha;
-        if (!a.isFrontier && a !== state.draggedNode) { a.vx += fx; a.vy += fy; }
-        if (!b.isFrontier && b !== state.draggedNode) { b.vx -= fx; b.vy -= fy; }
+        const dist = Math.hypot(dx, dy) || 0.1;
+        const nx = dx / dist;
+        const ny = dy / dist;
+
+        if (a.isFrontier || b.isFrontier) {
+          const fNode = a.isFrontier ? a : b;
+          const cNode = a.isFrontier ? b : a;
+          const sign = a.isFrontier ? 1 : -1;
+          const mag = Math.max(-16, Math.min(16, dist * kFrontier * alpha));
+          const fx = nx * sign * mag;
+          const fy = ny * sign * mag;
+          if (fNode !== state.draggedNode) { fNode.vx += fx; fNode.vy += fy; }
+          if (cNode !== state.draggedNode) {
+            cNode.vx -= fx * 0.28;
+            cNode.vy -= fy * 0.28;
+          }
+          continue;
+        }
+
+        const rest = a.r + b.r + bridgeGap;
+        const diff = Math.max(-bridgeClamp, Math.min(bridgeClamp, (dist - rest) * kBridge * alpha));
+        const fx = nx * diff;
+        const fy = ny * diff;
+        if (a !== state.draggedNode) { a.vx += fx; a.vy += fy; }
+        if (b !== state.draggedNode) { b.vx -= fx; b.vy -= fy; }
       }
 
-      // 4. Theme gravity & frontier boundary lock
-      let totalMove = 0;
-      const kTheme = dense ? 0.036 : 0.042;
+      // 4. Gentle Obsidian-style center gravity keeps the graph compact without fixed home anchors
+      const kCenter = dense ? 0.0070 : 0.0095;
+      const damping = 0.72;
+      const maxSpeed = dense ? 28 : 32;
       for (let i = 0; i < nLen; i++) {
         const n = nodes[i];
         if (n === state.draggedNode) {
@@ -2622,36 +2784,37 @@
           n.vy = 0;
           continue;
         }
-        if (n.isFrontier) {
-          const dx = n.x - coreCx;
-          const dy = n.y - coreCy;
-          const dist = Math.hypot(dx, dy) || 1;
-          const radPull = (coreRadius - dist) * 0.25;
-          n.vx += (dx / dist) * radPull;
-          n.vy += (dy / dist) * radPull;
-        } else {
-          const tc = tcById.get(n.theme);
-          if (tc) {
-            n.vx += (tc.x - n.x) * kTheme * alpha;
-            n.vy += (tc.y - n.y) * kTheme * alpha;
-          }
+
+        if (!n.isFrontier) {
+          n.vx += (WORLD_CX - n.x) * kCenter * alpha;
+          n.vy += (WORLD_CY - n.y) * kCenter * alpha;
         }
 
-        n.vx *= 0.74;
-        n.vy *= 0.74;
+        n.vx *= damping;
+        n.vy *= damping;
+
+        const spd = Math.hypot(n.vx, n.vy);
+        if (spd > maxSpeed) {
+          const s = maxSpeed / spd;
+          n.vx *= s;
+          n.vy *= s;
+        }
+
         n.x += n.vx;
         n.y += n.vy;
-
-        if (n.isFrontier) {
-          const ang = Math.atan2(n.y - coreCy, n.x - coreCx);
-          n.x = coreCx + Math.cos(ang) * coreRadius;
-          n.y = coreCy + Math.sin(ang) * coreRadius;
-        }
-
-        totalMove += Math.abs(n.vx) + Math.abs(n.vy);
       }
 
-      return totalMove > nLen * 0.015;
+      // 5. Hard multi-pass circle collision separation guarantees zero overlap
+      resolveCollisions(colIterations);
+
+      let maxDisp = 0;
+      for (let i = 0; i < nLen; i++) {
+        const n = nodes[i];
+        if (n === state.draggedNode) continue;
+        const d = Math.hypot(n.x - n._px, n.y - n._py);
+        if (d > maxDisp) maxDisp = d;
+      }
+      return maxDisp;
     }
 
     /* =====================================================================
@@ -3623,15 +3786,36 @@
     function mainLoop() {
       state.rafId = null;
       let keepRunning = false;
+      const now = performance.now();
 
-      if (state.physicsEnergy > 0.008) {
-        const moved = stepPhysics(state.physicsEnergy);
-        state.physicsEnergy *= 0.94;
-        if (moved && state.physicsEnergy > 0.008) {
-          keepRunning = true;
-          state.needsRender = true;
+      if (state.simAlpha > 0.01 || state.simAlphaTarget > 0 || state.draggedNode || now < state.simHoldUntil) {
+        if (state.draggedNode) {
+          state.simAlpha = Math.max(state.simAlpha, 0.78);
+          state.simHoldUntil = now + 2800;
+          state.simCalmFrames = 0;
+        } else if (now < state.simHoldUntil) {
+          // Keep full attractive spring strength active until stretched links fully pull home
+          state.simAlpha = Math.max(0.60, state.simAlpha * 0.996);
         } else {
-          state.physicsEnergy = 0;
+          // Gently taper only after hold window to prevent endless collision micro-jitter
+          state.simAlpha *= 0.95;
+        }
+
+        const maxDisp = stepPhysics(Math.max(0.05, state.simAlpha), 3);
+        state.needsRender = true;
+
+        if (!state.draggedNode && maxDisp < 0.035) {
+          state.simCalmFrames++;
+        } else {
+          state.simCalmFrames = 0;
+        }
+
+        if (!state.draggedNode && (state.simCalmFrames >= 14 || (now >= state.simHoldUntil && state.simAlpha < 0.01))) {
+          state.simAlpha = 0;
+          state.simAlphaTarget = 0;
+          state.simHoldUntil = 0;
+        } else {
+          keepRunning = true;
         }
       }
 
@@ -3701,10 +3885,10 @@
 
         const hit = findNodeAtScreen(ev.clientX, ev.clientY);
         if (hit && !state.searchQuery) {
-          state.draggedNode = hit;
-          state.physicsEnergy = Math.max(state.physicsEnergy, 0.35);
-          requestRender();
+          // Wait until mouse actually moves before promoting to drag (plain click never shocks physics!)
+          state.pendingDragNode = hit;
         } else {
+          state.pendingDragNode = null;
           draggingPan = true;
           edgesCanvas.classList.add("panning");
         }
@@ -3719,12 +3903,34 @@
           lastX = ev.clientX;
           lastY = ev.clientY;
 
+          if (state.pendingDragNode && movedDist >= 4) {
+            state.draggedNode = state.pendingDragNode;
+            state.pendingDragNode = null;
+            state.hoveredNode = null;
+            edgesCanvas.classList.remove("pointer");
+            edgesCanvas.classList.add("panning");
+            // Keep Obsidian-style physics continuously taut while dragging
+            state.simAlphaTarget = 0.78;
+            state.simAlpha = Math.max(state.simAlpha, 0.78);
+            state.simHoldUntil = performance.now() + 2800;
+            state.simCalmFrames = 0;
+          }
+
           if (state.draggedNode) {
             const rect = edgesCanvas.getBoundingClientRect();
             const w = screenToWorld(ev.clientX - rect.left, ev.clientY - rect.top);
-            state.draggedNode.x = w.x;
-            state.draggedNode.y = w.y;
-            state.physicsEnergy = Math.max(state.physicsEnergy, 0.35);
+            if (state.draggedNode.isFrontier) {
+              const ang = Math.atan2(w.y - coreCy, w.x - coreCx);
+              state.draggedNode.x = coreCx + Math.cos(ang) * coreRadius;
+              state.draggedNode.y = coreCy + Math.sin(ang) * coreRadius;
+            } else {
+              state.draggedNode.x = w.x;
+              state.draggedNode.y = w.y;
+            }
+            state.simAlphaTarget = 0.78;
+            state.simAlpha = Math.max(state.simAlpha, 0.78);
+            state.simHoldUntil = performance.now() + 2800;
+            state.simCalmFrames = 0;
             requestRender();
           } else if (draggingPan) {
             state.cam.x -= dx / state.cam.scale;
@@ -3755,22 +3961,48 @@
         if (Date.now() - lastTouchTime < 500) return;
         if (!pointerDown) return;
         const wasClick = movedDist < 6;
+        const pending = state.pendingDragNode;
         const dragged = state.draggedNode;
         pointerDown = false;
         draggingPan = false;
+        state.pendingDragNode = null;
         state.draggedNode = null;
         edgesCanvas.classList.remove("panning");
 
+        if (dragged) {
+          // Keep full attractive spring tension alive until nodes fully settle into equilibrium
+          state.simAlphaTarget = 0;
+          state.simAlpha = Math.max(state.simAlpha, 0.72);
+          state.simHoldUntil = performance.now() + 2800;
+          state.simCalmFrames = 0;
+          requestRender();
+        }
+
         if (wasClick) {
-          if (dragged) {
-            openConceptCard(dragged.id);
+          if (pending) {
+            openConceptCard(pending.id);
           } else if (state.searchQuery && !state.isMobile) {
             clearSearch();
-          } else {
+          } else if (!dragged) {
             const hit = findNodeAtScreen(ev.clientX, ev.clientY);
             if (hit) openConceptCard(hit.id);
           }
         }
+      });
+
+      window.addEventListener("blur", () => {
+        if (state.draggedNode) {
+          state.simAlphaTarget = 0;
+          state.simAlpha = Math.max(state.simAlpha, 0.65);
+          state.simHoldUntil = performance.now() + 2200;
+          state.simCalmFrames = 0;
+          requestRender();
+        }
+        pointerDown = false;
+        draggingPan = false;
+        state.pendingDragNode = null;
+        state.draggedNode = null;
+        edgesCanvas.classList.remove("panning");
       });
 
       edgesCanvas.addEventListener("wheel", ev => {
