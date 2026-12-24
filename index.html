@@ -1637,13 +1637,19 @@
     let maxNodeR = 20;
     let colPad = 14;
 
+    // Reusable spatial-hash grids to eliminate per-frame garbage-collection stutter
+    const repGrid = new Map();
+    const colGrid = new Map();
+
     const state = {
       cam: { x: WORLD_CX, y: WORLD_CY, scale: 0.68 },
       camTarget: null,
       cameraAnimActive: false,
       hoveredNode: null,
+      lastHoverLabelId: null,
       pendingDragNode: null,
       draggedNode: null,
+      isPointerInteracting: false,
       openCardId: null,
       cardOpenedAt: 0,
       cardHistory: [],
@@ -1664,6 +1670,7 @@
       simAlphaTarget: 0,
       simHoldUntil: 0,
       simCalmFrames: 0,
+      lastLoopTime: 0,
       needsRender: true,
       rafId: null
     };
@@ -1894,6 +1901,24 @@
       return aiState.extractorPromise;
     }
 
+    function isGraphBusyForAi() {
+      return Boolean(
+        state.draggedNode ||
+        state.isPointerInteracting ||
+        state.cameraAnimActive ||
+        state.searchAnimActive ||
+        state.simAlpha > 0.035
+      );
+    }
+
+    async function waitForIdleAiSlot(version, minDelayMs = 28) {
+      await new Promise(r => setTimeout(r, minDelayMs));
+      while (version === aiState.datasetVersion && isGraphBusyForAi()) {
+        await new Promise(r => setTimeout(r, 140));
+      }
+      return version === aiState.datasetVersion;
+    }
+
     async function startAiPipeline() {
       const version = aiState.datasetVersion;
       aiState.totalCount = nodes.length;
@@ -1940,6 +1965,9 @@
       }
 
       try {
+        // Let initial layout animation & user interactions breathe before loading/running WASM
+        if (!(await waitForIdleAiSlot(version, 450))) return;
+
         const extractor = await ensureAiExtractor();
         if (version !== aiState.datasetVersion) return;
 
@@ -1948,18 +1976,15 @@
           updateAiBadge();
 
           for (let i = 0; i < missing.length; i++) {
-            if (version !== aiState.datasetVersion) return;
+            // Pause immediately whenever the user drags, pans, or physics is moving
+            if (!(await waitForIdleAiSlot(version, 24))) return;
             const item = missing[i];
             const out = await extractor(item.text, { pooling: "mean", normalize: true });
             const vec = normalizeVec(out.data);
             aiState.vectors.set(item.id, vec);
             aiState.indexedCount = aiState.vectors.size;
             idbPutVector(item.id, item.hash, vec);
-
-            if (i % 3 === 0 || i === missing.length - 1) {
-              updateAiBadge();
-              await new Promise(r => setTimeout(r, 0));
-            }
+            updateAiBadge();
           }
         }
 
@@ -2438,23 +2463,25 @@
 
       // Phase 1: Seat frontier ring and run organic expansion + overlap-free relaxation
       placeFrontierRing();
-      const phase1Steps = dense ? 65 : 95;
+      const phase1Steps = dense ? 70 : 105;
       for (let i = 0; i < phase1Steps; i++) {
-        const a = 0.85 - (i / phase1Steps) * 0.25;
-        stepPhysics(a, 3);
+        const a = 0.85 - (i / phase1Steps) * 0.30;
+        stepPhysics(a, 1.0, 2, 0.85);
       }
 
       // Phase 2: Re-fit outer dashed ring snugly around expanded core & finish crisp settle
       placeFrontierRing();
-      const phase2Steps = dense ? 30 : 45;
+      const phase2Steps = dense ? 35 : 50;
       for (let i = 0; i < phase2Steps; i++) {
-        const a = 0.65 - (i / phase2Steps) * 0.15;
-        stepPhysics(a, 3);
+        const a = 0.55 - (i / phase2Steps) * 0.25;
+        stepPhysics(a, 1.0, 2, 0.92);
       }
-      resolveCollisions(4);
+      resolveCollisions(4, 1.0);
 
-      // Sync visual search display coordinates to settled map coordinates
+      // Zero residual velocities so the settled map rests smoothly without twitching
       for (let i = 0; i < nodes.length; i++) {
+        nodes[i].vx = 0;
+        nodes[i].vy = 0;
         nodes[i].dispX = nodes[i].x;
         nodes[i].dispY = nodes[i].y;
         nodes[i].dispVx = 0;
@@ -2466,11 +2493,12 @@
       state.searchHoveredId = null;
       state.searchAnimActive = false;
 
-      // Keep strong Obsidian-style tension live until initial equilibrium truly settles
-      state.simAlpha = 0.52;
+      // Gentle final breath into equilibrium
+      state.simAlpha = 0.24;
       state.simAlphaTarget = 0;
-      state.simHoldUntil = performance.now() + 1800;
+      state.simHoldUntil = performance.now() + 650;
       state.simCalmFrames = 0;
+      state.lastLoopTime = 0;
 
       // Update UI metadata & reset transient view states
       state.sourceName = String(raw.sourceName || "Mapa znalostí");
@@ -2494,41 +2522,73 @@
       const T = activeThemes.length;
       const goldenAngle = 2.399963229728653;
 
-      // Build initial compact filled sunflower layout with space for larger hubs
-      themeCenters = activeThemes.map((th, i) => {
-        const count = themeCounts.get(th.id) || 1;
-        const clusterR = Math.max(50, Math.sqrt(count) * (dense ? 25 : 30));
-        let x = WORLD_CX;
-        let y = WORLD_CY;
-        if (T === 2) {
-          x = WORLD_CX + (i === 0 ? -150 : 150);
-        } else if (T === 3) {
-          const a = -Math.PI / 2 + (i * Math.PI * 2) / 3;
-          x = WORLD_CX + Math.cos(a) * 160;
-          y = WORLD_CY + Math.sin(a) * 160;
-        } else if (T > 3) {
-          const step = dense ? 155 : 175;
-          const r = i === 0 ? 0 : step * Math.sqrt(i + 0.35);
-          const a = i * goldenAngle;
-          x = WORLD_CX + Math.cos(a) * r;
-          y = WORLD_CY + Math.sin(a) * r;
-        }
-        return {
-          id: th.id,
-          label: th.label,
-          color: th.color,
-          count,
-          r: clusterR,
-          x,
-          y,
-          vx: 0,
-          vy: 0
-        };
+      // Group themes by their primary discipline (obor) so sibling islands start together
+      const subjGroups = new Map();
+      activeThemes.forEach(th => {
+        const subj = themeSubjectMap.get(th.id) || th.id;
+        let arr = subjGroups.get(subj);
+        if (!arr) { arr = []; subjGroups.set(subj, arr); }
+        arr.push(th);
       });
 
+      const subjList = Array.from(subjGroups.entries()).map(([subj, list]) => {
+        const totalNodes = list.reduce((acc, t) => acc + (themeCounts.get(t.id) || 1), 0);
+        return { subj, list, totalNodes };
+      }).sort((a, b) => b.totalNodes - a.totalNodes);
+
+      const S = subjList.length;
+      const subjRadius = dense ? 240 : 280;
+      const initialById = new Map();
+
+      subjList.forEach((sg, si) => {
+        // Place discipline macro-centers evenly around the world center
+        let sx = WORLD_CX;
+        let sy = WORLD_CY;
+        if (S === 2) {
+          sx = WORLD_CX + (si === 0 ? -190 : 190);
+        } else if (S > 2) {
+          const ringR = si === 0 && S >= 5 ? 0 : subjRadius * Math.sqrt(Math.max(1, si) / Math.max(1, S - 1) * 1.45);
+          const ang = -Math.PI / 2 + (si / Math.max(1, S)) * Math.PI * 2;
+          sx = WORLD_CX + Math.cos(ang) * ringR;
+          sy = WORLD_CY + Math.sin(ang) * ringR;
+        }
+
+        // Arrange sibling theme islands compactly around their discipline center
+        const m = sg.list.length;
+        sg.list.forEach((th, li) => {
+          const count = themeCounts.get(th.id) || 1;
+          const clusterR = Math.max(46, Math.sqrt(count) * (dense ? 23 : 27));
+          let x = sx;
+          let y = sy;
+          if (m === 2) {
+            const a = li * Math.PI;
+            x = sx + Math.cos(a) * (clusterR * 0.95 + 14);
+            y = sy + Math.sin(a) * (clusterR * 0.95 + 14);
+          } else if (m > 2) {
+            const r = li === 0 ? 0 : (dense ? 115 : 135) * Math.sqrt(li);
+            const a = li * goldenAngle;
+            x = sx + Math.cos(a) * r;
+            y = sy + Math.sin(a) * r;
+          }
+          initialById.set(th.id, {
+            id: th.id,
+            label: th.label,
+            color: th.color,
+            subject: sg.subj,
+            count,
+            r: clusterR,
+            x,
+            y,
+            vx: 0,
+            vy: 0
+          });
+        });
+      });
+
+      themeCenters = activeThemes.map(th => initialById.get(th.id));
       if (T <= 2) return;
 
-      // Count cross-theme bridges so strongly connected disciplines sit closer together
+      // Count cross-theme bridges so strongly connected themes & disciplines orient toward each other
       const idxById = new Map(themeCenters.map((tc, i) => [tc.id, i]));
       const crossWeights = new Map();
       for (const lk of bridgeLinks) {
@@ -2542,47 +2602,58 @@
         crossWeights.set(key, (crossWeights.get(key) || 0) + 1);
       }
 
-      // Macro-relaxation for compact, organic, non-overlapping archipelago
-      for (let iter = 0; iter < 85; iter++) {
-        // Pairwise separation + mild centering (wider breathing room between distinct subjects)
+      // Macro-relaxation: sibling islands attract closely, different disciplines keep a subtle visible seam
+      for (let iter = 0; iter < 95; iter++) {
         for (let i = 0; i < T; i++) {
           const a = themeCenters[i];
-          const subjA = themeSubjectMap.get(a.id);
-          a.vx += (WORLD_CX - a.x) * 0.016;
-          a.vy += (WORLD_CY - a.y) * 0.016;
+          a.vx += (WORLD_CX - a.x) * 0.015;
+          a.vy += (WORLD_CY - a.y) * 0.015;
 
           for (let j = i + 1; j < T; j++) {
             const b = themeCenters[j];
-            const sameSubj = subjA && subjA === themeSubjectMap.get(b.id);
+            const sameSubj = a.subject === b.subject;
             const dx = b.x - a.x;
             const dy = b.y - a.y;
-            const dist = Math.hypot(dx, dy) || 0.01;
-            const sepFactor = sameSubj ? 1.10 : 1.26;
-            const extraPad = sameSubj ? (dense ? 18 : 26) : (dense ? 36 : 52);
-            const minSep = (a.r + b.r) * sepFactor + extraPad;
+            const dist = Math.sqrt(dx * dx + dy * dy) || 0.01;
+            const minSep = sameSubj
+              ? (a.r + b.r) * 1.04 + (dense ? 14 : 18)
+              : (a.r + b.r) * 1.24 + (dense ? 42 : 58);
+
             if (dist < minSep) {
-              const push = ((minSep - dist) / dist) * 0.34;
+              const push = ((minSep - dist) / dist) * (sameSubj ? 0.30 : 0.34);
               const fx = dx * push;
               const fy = dy * push;
               a.vx -= fx; a.vy -= fy;
               b.vx += fx; b.vy += fy;
+            } else if (sameSubj) {
+              // Pull islands of the same discipline gently toward each other
+              const ideal = minSep + 14;
+              if (dist > ideal) {
+                const pull = Math.min(0.055, ((dist - ideal) / dist) * 0.045);
+                const fx = dx * pull;
+                const fy = dy * pull;
+                a.vx += fx; a.vy += fy;
+                b.vx -= fx; b.vy -= fy;
+              }
             }
           }
         }
 
-        // Pull connected themes gently closer (softer pull across different subjects)
+        // Cross-theme links orient connected islands & neighboring disciplines naturally
         for (const [key, w] of crossWeights.entries()) {
           const [ia, ib] = key.split(":").map(Number);
           const a = themeCenters[ia];
           const b = themeCenters[ib];
-          const sameSubj = themeSubjectMap.get(a.id) === themeSubjectMap.get(b.id);
+          const sameSubj = a.subject === b.subject;
           const dx = b.x - a.x;
           const dy = b.y - a.y;
-          const dist = Math.hypot(dx, dy) || 1;
-          const target = (a.r + b.r) * (sameSubj ? 1.18 : 1.38) + (sameSubj ? 22 : 46);
+          const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+          const target = sameSubj
+            ? (a.r + b.r) * 1.08 + 18
+            : (a.r + b.r) * 1.28 + 60;
           if (dist > target) {
-            const pullStrength = sameSubj ? 0.0085 : 0.0042;
-            const pull = Math.min(sameSubj ? 0.06 : 0.032, pullStrength * Math.log1p(w)) * ((dist - target) / dist);
+            const pullStrength = sameSubj ? 0.012 : 0.0045;
+            const pull = Math.min(sameSubj ? 0.065 : 0.028, pullStrength * Math.log1p(w)) * ((dist - target) / dist);
             const fx = dx * pull;
             const fy = dy * pull;
             a.vx += fx; a.vy += fy;
@@ -2592,8 +2663,8 @@
 
         for (let i = 0; i < T; i++) {
           const tc = themeCenters[i];
-          tc.vx *= 0.72;
-          tc.vy *= 0.72;
+          tc.vx *= 0.74;
+          tc.vy *= 0.74;
           tc.x += tc.vx;
           tc.y += tc.vy;
         }
@@ -2694,24 +2765,29 @@
     }
 
     /* =====================================================================
-       Obsidian-Style Force Engine (No Home Anchors + Strict Zero Overlap)
+       Obsidian-Style Force Engine (Silky dt-Normalized + Island/Discipline Tiers)
        ===================================================================== */
-    function resolveCollisions(iterations = 2) {
+    function clearSpatialGrid(grid) {
+      for (const bucket of grid.values()) {
+        bucket.length = 0;
+      }
+    }
+
+    function resolveCollisions(iterations = 2, relax = 0.65) {
       const nLen = nodes.length;
       if (nLen < 2) return;
 
       const cellSize = Math.max(36, Math.ceil(maxNodeR * 2 + colPad + 2));
-      const grid = new Map();
 
       for (let iter = 0; iter < iterations; iter++) {
-        grid.clear();
+        clearSpatialGrid(colGrid);
         for (let i = 0; i < nLen; i++) {
           const n = nodes[i];
           const gx = Math.floor(n.x / cellSize);
           const gy = Math.floor(n.y / cellSize);
           const key = ((gx + 32768) << 16) | ((gy + 32768) & 0xffff);
-          let bucket = grid.get(key);
-          if (!bucket) { bucket = []; grid.set(key, bucket); }
+          let bucket = colGrid.get(key);
+          if (!bucket) { bucket = []; colGrid.set(key, bucket); }
           bucket.push(n);
         }
 
@@ -2723,8 +2799,8 @@
           for (let ox = -1; ox <= 1; ox++) {
             for (let oy = -1; oy <= 1; oy++) {
               const key = ((gx + ox + 32768) << 16) | ((gy + oy + 32768) & 0xffff);
-              const bucket = grid.get(key);
-              if (!bucket) continue;
+              const bucket = colGrid.get(key);
+              if (!bucket || bucket.length === 0) continue;
               for (let k = 0; k < bucket.length; k++) {
                 const b = bucket[k];
                 if (b._idx <= a._idx) continue;
@@ -2732,7 +2808,7 @@
                 let dx = b.x - a.x;
                 let dy = b.y - a.y;
                 const minDist = a.r + b.r + colPad;
-                let d2 = dx * dx + dy * dy;
+                const d2 = dx * dx + dy * dy;
                 if (d2 >= minDist * minDist) continue;
 
                 let dist = Math.sqrt(d2);
@@ -2745,7 +2821,7 @@
 
                 const nx = dx / dist;
                 const ny = dy / dist;
-                const overlap = minDist - dist;
+                const overlap = (minDist - dist) * relax;
 
                 let wa, wb;
                 if (a === state.draggedNode) {
@@ -2753,7 +2829,6 @@
                 } else if (b === state.draggedNode) {
                   wa = 1; wb = 0;
                 } else {
-                  // Heavier hubs shift slightly less than smaller satellite nodes
                   const sumR = a.r + b.r || 1;
                   wa = b.r / sumR;
                   wb = a.r / sumR;
@@ -2764,12 +2839,12 @@
                 b.x += nx * overlap * wb;
                 b.y += ny * overlap * wb;
 
-                // Dampen inward collision velocity so circles slide smoothly around each other
+                // Gently cancel inward impact velocity so circles glide around each other smoothly
                 const rvx = b.vx - a.vx;
                 const rvy = b.vy - a.vy;
                 const vn = rvx * nx + rvy * ny;
                 if (vn < 0) {
-                  const imp = -vn * 0.82;
+                  const imp = -vn * 0.55 * relax;
                   a.vx -= nx * imp * wa;
                   a.vy -= ny * imp * wa;
                   b.vx += nx * imp * wb;
@@ -2786,7 +2861,7 @@
           if (!n.isFrontier) continue;
           const dx = n.x - coreCx;
           const dy = n.y - coreCy;
-          const dist = Math.hypot(dx, dy) || 1;
+          const dist = Math.sqrt(dx * dx + dy * dy) || 1;
           const rx = dx / dist;
           const ry = dy / dist;
           n.x = coreCx + rx * coreRadius;
@@ -2798,11 +2873,14 @@
       }
     }
 
-    function stepPhysics(alpha, colIterations = 3) {
+    function stepPhysics(alpha, dt = 1.0, colIterations = 2, colRelax = 0.65) {
       const nLen = nodes.length;
       if (nLen === 0) return 0;
 
-      // Record previous positions and accumulate live floating centroids per theme (no fixed anchors)
+      const stepA = alpha * dt;
+      const dense = nLen > 350;
+
+      // Record previous positions and accumulate live floating centroids per theme island
       const themeCentroids = new Map();
       for (let i = 0; i < nLen; i++) {
         const n = nodes[i];
@@ -2811,7 +2889,7 @@
         if (!n.isFrontier && n.theme) {
           let c = themeCentroids.get(n.theme);
           if (!c) {
-            c = { sx: 0, sy: 0, count: 0, x: 0, y: 0, r: 60, sepX: 0, sepY: 0 };
+            c = { sx: 0, sy: 0, count: 0, x: 0, y: 0, r: 50, macroX: 0, macroY: 0 };
             themeCentroids.set(n.theme, c);
           }
           c.sx += n.x;
@@ -2820,44 +2898,57 @@
         }
       }
 
-      const dense = nLen > 350;
       const tcList = [];
+      const subjCentroids = new Map();
       for (const [tid, c] of themeCentroids.entries()) {
         c.id = tid;
         c.subject = themeSubjectMap.get(tid) || tid;
         c.x = c.sx / c.count;
         c.y = c.sy / c.count;
-        c.r = Math.max(46, Math.sqrt(c.count) * (dense ? 24 : 28));
+        c.r = Math.max(44, Math.sqrt(c.count) * (dense ? 22 : 26));
         tcList.push(c);
+
+        let sc = subjCentroids.get(c.subject);
+        if (!sc) {
+          sc = { sx: 0, sy: 0, islands: 0, x: 0, y: 0 };
+          subjCentroids.set(c.subject, sc);
+        }
+        sc.sx += c.x;
+        sc.sy += c.y;
+        sc.islands++;
+      }
+      for (const sc of subjCentroids.values()) {
+        sc.x = sc.sx / sc.islands;
+        sc.y = sc.sy / sc.islands;
       }
 
-      // Focused repulsion range so springs and island cohesion keep clusters cohesive and distinct
-      const repRange = dense ? 115 : 175;
-      const chargeStrength = dense ? 680 : 1050;
-      const grid = new Map();
+      // 1. Node-to-node charge repulsion (reusing repGrid to prevent GC pauses)
+      const repRange = dense ? 108 : 155;
+      const repRangeSq = repRange * repRange;
+      const chargeStrength = dense ? 430 : 620;
+      clearSpatialGrid(repGrid);
 
       for (let i = 0; i < nLen; i++) {
         const n = nodes[i];
         const gx = Math.floor(n.x / repRange);
         const gy = Math.floor(n.y / repRange);
         const key = ((gx + 32768) << 16) | ((gy + 32768) & 0xffff);
-        let bucket = grid.get(key);
-        if (!bucket) { bucket = []; grid.set(key, bucket); }
+        let bucket = repGrid.get(key);
+        if (!bucket) { bucket = []; repGrid.set(key, bucket); }
         bucket.push(n);
       }
 
-      // 1. Charge repulsion: softer inside the same island, firmer across different islands
-      const repRangeSq = repRange * repRange;
       for (let i = 0; i < nLen; i++) {
         const a = nodes[i];
         const gx = Math.floor(a.x / repRange);
         const gy = Math.floor(a.y / repRange);
+        const subjA = a.theme ? themeSubjectMap.get(a.theme) : null;
 
         for (let ox = -1; ox <= 1; ox++) {
           for (let oy = -1; oy <= 1; oy++) {
             const key = ((gx + ox + 32768) << 16) | ((gy + oy + 32768) & 0xffff);
-            const bucket = grid.get(key);
-            if (!bucket) continue;
+            const bucket = repGrid.get(key);
+            if (!bucket || bucket.length === 0) continue;
             for (let k = 0; k < bucket.length; k++) {
               const b = bucket[k];
               if (b._idx <= a._idx) continue;
@@ -2870,14 +2961,14 @@
 
               const dist = Math.sqrt(d2);
               const sameIsland = !a.isFrontier && !b.isFrontier && a.theme && a.theme === b.theme;
-              const sameSubj = !a.isFrontier && !b.isFrontier && a.theme && b.theme &&
-                (themeSubjectMap.get(a.theme) === themeSubjectMap.get(b.theme));
+              const sameSubj = !a.isFrontier && !b.isFrontier && subjA && subjA === themeSubjectMap.get(b.theme);
               const falloff = 1 - dist / repRange;
-              const islandMul = sameIsland ? 0.58 : (sameSubj ? 1.05 : 1.38);
-              const sizeMul = 1 + ((a.r + b.r) / (maxNodeR * 2 || 1)) * 0.65;
-              const force = Math.min(18, (chargeStrength / (d2 + 120)) * falloff * islandMul * sizeMul * alpha);
-              const fx = (dx / dist) * force;
-              const fy = (dy / dist) * force;
+              const tierMul = sameIsland ? 0.52 : (sameSubj ? 0.92 : 1.48);
+              const sizeMul = 1 + ((a.r + b.r) / (maxNodeR * 2 || 1)) * 0.55;
+              const force = Math.min(11, (chargeStrength / (d2 + 160)) * falloff * tierMul * sizeMul * stepA);
+              const invD = force / dist;
+              const fx = dx * invD;
+              const fy = dy * invD;
 
               if (a !== state.draggedNode) { a.vx -= fx; a.vy -= fy; }
               if (b !== state.draggedNode) { b.vx += fx; b.vy += fy; }
@@ -2886,39 +2977,40 @@
         }
       }
 
-      // 2. Island links: strong, taut springs keeping each island tightly knit and reactive
-      const kIsland = dense ? 0.11 : 0.145;
-      const islandGap = dense ? 18 : 26;
-      const islandClamp = dense ? 20 : 26;
+      // 2. Intra-island links: smooth, cohesive springs forming crisp islands
+      const kIsland = dense ? 0.062 : 0.082;
+      const islandGap = dense ? 16 : 22;
+      const islandClamp = dense ? 13 : 16;
       for (let i = 0; i < islandLinks.length; i++) {
         const lk = islandLinks[i];
         const a = lk.source;
         const b = lk.target;
         const dx = b.x - a.x;
         const dy = b.y - a.y;
-        const dist = Math.hypot(dx, dy) || 0.1;
+        const dist = Math.sqrt(dx * dx + dy * dy) || 0.1;
         const rest = a.r + b.r + islandGap;
-        const diff = Math.max(-islandClamp, Math.min(islandClamp, (dist - rest) * kIsland * alpha));
-        const fx = (dx / dist) * diff;
-        const fy = (dy / dist) * diff;
+        const diff = Math.max(-islandClamp, Math.min(islandClamp, (dist - rest) * kIsland * stepA));
+        const invD = diff / dist;
+        const fx = dx * invD;
+        const fy = dy * invD;
         if (a !== state.draggedNode) { a.vx += fx; a.vy += fy; }
         if (b !== state.draggedNode) { b.vx -= fx; b.vy -= fy; }
       }
 
-      // 3. Bridge links: moderate inside the same subject, gentler across distinct subjects (biologie <-> chemie)
-      const kBridgeSame = dense ? 0.036 : 0.048;
-      const kBridgeDiff = dense ? 0.015 : 0.022;
-      const bridgeGapSame = dense ? 56 : 74;
-      const bridgeGapDiff = dense ? 92 : 118;
-      const bridgeClamp = dense ? 14 : 16;
-      const kFrontier = dense ? 0.045 : 0.065;
+      // 3. Bridge links: responsive within same discipline, lighter across discipline boundary
+      const kBridgeSame = dense ? 0.026 : 0.036;
+      const kBridgeDiff = dense ? 0.0085 : 0.0125;
+      const bridgeGapSame = dense ? 46 : 62;
+      const bridgeGapDiff = dense ? 96 : 126;
+      const bridgeClamp = dense ? 10 : 12;
+      const kFrontier = dense ? 0.035 : 0.048;
       for (let i = 0; i < bridgeLinks.length; i++) {
         const lk = bridgeLinks[i];
         const a = lk.source;
         const b = lk.target;
         const dx = b.x - a.x;
         const dy = b.y - a.y;
-        const dist = Math.hypot(dx, dy) || 0.1;
+        const dist = Math.sqrt(dx * dx + dy * dy) || 0.1;
         const nx = dx / dist;
         const ny = dy / dist;
 
@@ -2926,56 +3018,102 @@
           const fNode = a.isFrontier ? a : b;
           const cNode = a.isFrontier ? b : a;
           const sign = a.isFrontier ? 1 : -1;
-          const mag = Math.max(-16, Math.min(16, dist * kFrontier * alpha));
+          const mag = Math.max(-11, Math.min(11, dist * kFrontier * stepA));
           const fx = nx * sign * mag;
           const fy = ny * sign * mag;
           if (fNode !== state.draggedNode) { fNode.vx += fx; fNode.vy += fy; }
           if (cNode !== state.draggedNode) {
-            cNode.vx -= fx * 0.28;
-            cNode.vy -= fy * 0.28;
+            cNode.vx -= fx * 0.22;
+            cNode.vy -= fy * 0.22;
           }
           continue;
         }
 
         const kUse = lk.sameSubject ? kBridgeSame : kBridgeDiff;
         const rest = a.r + b.r + (lk.sameSubject ? bridgeGapSame : bridgeGapDiff);
-        const diff = Math.max(-bridgeClamp, Math.min(bridgeClamp, (dist - rest) * kUse * alpha));
+        const diff = Math.max(-bridgeClamp, Math.min(bridgeClamp, (dist - rest) * kUse * stepA));
         const fx = nx * diff;
         const fy = ny * diff;
         if (a !== state.draggedNode) { a.vx += fx; a.vy += fy; }
         if (b !== state.draggedNode) { b.vx -= fx; b.vy -= fy; }
       }
 
-      // 3.5 Soft pairwise separation between live island centroids (clearer gap between distinct subjects)
-      const islPadSame = dense ? 16 : 22;
-      const islPadDiff = dense ? 38 : 54;
+      // 3.5 Macro island-to-island forces:
+      //     - Same-discipline islands attract gently into an archipelago while staying distinct islands
+      //     - Different-discipline islands repel softly to leave a clear, moderate dividing channel
+      const padSame = dense ? 12 : 16;
+      const padDiff = dense ? 44 : 60;
+      const diffHalo = dense ? 24 : 34;
       for (let i = 0; i < tcList.length; i++) {
         const ta = tcList[i];
+
+        // Gentle pull of multi-island disciplines toward their shared discipline centroid
+        const sc = subjCentroids.get(ta.subject);
+        if (sc && sc.islands > 1) {
+          const sdx = sc.x - ta.x;
+          const sdy = sc.y - ta.y;
+          const sdist = Math.sqrt(sdx * sdx + sdy * sdy);
+          if (sdist > ta.r * 0.9) {
+            const spull = Math.min(1.15, (sdist - ta.r * 0.9) * 0.0042) * stepA;
+            ta.macroX += (sdx / sdist) * spull;
+            ta.macroY += (sdy / sdist) * spull;
+          }
+        }
+
         for (let j = i + 1; j < tcList.length; j++) {
           const tb = tcList[j];
           const sameSubj = ta.subject === tb.subject;
           const dx = tb.x - ta.x;
           const dy = tb.y - ta.y;
-          const dist = Math.hypot(dx, dy) || 0.1;
-          const minSep = (ta.r + tb.r) * (sameSubj ? 1.06 : 1.22) + (sameSubj ? islPadSame : islPadDiff);
-          if (dist < minSep) {
-            const push = Math.min(2.6, ((minSep - dist) / minSep) * (sameSubj ? 2.0 : 2.5)) * alpha;
-            const fx = (dx / dist) * push;
-            const fy = (dy / dist) * push;
-            ta.sepX -= fx;
-            ta.sepY -= fy;
-            tb.sepX += fx;
-            tb.sepY += fy;
+          const dist = Math.sqrt(dx * dx + dy * dy) || 0.1;
+          const nx = dx / dist;
+          const ny = dy / dist;
+
+          if (sameSubj) {
+            const minSep = (ta.r + tb.r) * 1.03 + padSame;
+            if (dist < minSep) {
+              // Keep sibling islands distinct without merging into one blob
+              const push = Math.min(1.6, ((minSep - dist) / minSep) * 1.8) * stepA;
+              ta.macroX -= nx * push;
+              ta.macroY -= ny * push;
+              tb.macroX += nx * push;
+              tb.macroY += ny * push;
+            } else if (dist > minSep + 14) {
+              // Gently attract sibling islands of the same discipline together
+              const pull = Math.min(1.1, (dist - (minSep + 14)) * 0.0055) * stepA;
+              ta.macroX += nx * pull;
+              ta.macroY += ny * pull;
+              tb.macroX -= nx * pull;
+              tb.macroY -= ny * pull;
+            }
+          } else {
+            // Moderate repulsion between distinct disciplines to create a visible boundary channel
+            const minSep = (ta.r + tb.r) * 1.24 + padDiff;
+            if (dist < minSep) {
+              const push = Math.min(2.3, ((minSep - dist) / minSep) * 2.45) * stepA;
+              ta.macroX -= nx * push;
+              ta.macroY -= ny * push;
+              tb.macroX += nx * push;
+              tb.macroY += ny * push;
+            } else if (dist < minSep + diffHalo) {
+              const t = 1 - (dist - minSep) / diffHalo;
+              const softPush = t * 0.32 * stepA;
+              ta.macroX -= nx * softPush;
+              ta.macroY -= ny * softPush;
+              tb.macroX += nx * softPush;
+              tb.macroY += ny * softPush;
+            }
           }
         }
       }
 
-      // 4. Live floating island cohesion + boundary seating for cross-subject nodes + gentle center gravity
-      const kCohesion = dense ? 0.024 : 0.038;
-      const cohesionClamp = dense ? 10 : 14;
-      const kCenter = dense ? 0.0052 : 0.0072;
-      const damping = 0.66;
-      const maxSpeed = dense ? 28 : 34;
+      // 4. Island cohesion (with gentle core deadzone to eliminate center crush-jitter) + smooth damping
+      const kCohesion = dense ? 0.020 : 0.030;
+      const cohesionClamp = dense ? 8 : 11;
+      const kCenter = dense ? 0.0038 : 0.0050;
+      const damping = Math.pow(0.80, dt);
+      const maxSpeed = dense ? 22 : 26;
+
       for (let i = 0; i < nLen; i++) {
         const n = nodes[i];
         if (n === state.draggedNode) {
@@ -2990,8 +3128,9 @@
             let targetX = tc.x;
             let targetY = tc.y;
             let pullK = kCohesion;
+            let isBorderNode = false;
 
-            // Seat interdisciplinary/boundary nodes along the border facing the connected subject(s)
+            // Seat interdisciplinary nodes gently toward the facing border of their home island
             if (n.crossSubjectThemes && n.crossSubjectThemes.length > 0) {
               let fxSum = 0, fySum = 0, fCnt = 0;
               for (let k = 0; k < n.crossSubjectThemes.length; k++) {
@@ -3003,62 +3142,64 @@
                 }
               }
               if (fCnt > 0) {
-                const avgOx = fxSum / fCnt;
-                const avgOy = fySum / fCnt;
-                const bdx = avgOx - tc.x;
-                const bdy = avgOy - tc.y;
-                const bdist = Math.hypot(bdx, bdy);
+                const bdx = fxSum / fCnt - tc.x;
+                const bdy = fySum / fCnt - tc.y;
+                const bdist = Math.sqrt(bdx * bdx + bdy * bdy);
                 if (bdist > 1) {
-                  // Sit cleanly on the outer border of home island facing the neighboring subject
-                  const borderDist = Math.min(bdist * 0.44, tc.r * 1.06 + 18);
+                  const borderDist = Math.min(bdist * 0.36, tc.r * 0.96 + 10);
                   targetX = tc.x + (bdx / bdist) * borderDist;
                   targetY = tc.y + (bdy / bdist) * borderDist;
-                  pullK = kCohesion * 0.82;
+                  pullK = kCohesion * 0.85;
+                  isBorderNode = true;
                 }
               }
             }
 
             const cdx = targetX - n.x;
             const cdy = targetY - n.y;
-            const cdist = Math.hypot(cdx, cdy);
+            const cdist = Math.sqrt(cdx * cdx + cdy * cdy);
             if (cdist > 1) {
-              const pull = Math.min(cohesionClamp, cdist * pullK * alpha);
+              // Softer inside island interior, firmer at the perimeter -> smooth, round, jitter-free islands
+              const coreFrac = isBorderNode ? 1.0 : Math.min(1.0, 0.30 + (cdist / Math.max(24, tc.r)) * 0.85);
+              const pull = Math.min(cohesionClamp, cdist * pullK * coreFrac * stepA);
               n.vx += (cdx / cdist) * pull;
               n.vy += (cdy / cdist) * pull;
             }
-            n.vx += tc.sepX;
-            n.vy += tc.sepY;
+            n.vx += tc.macroX;
+            n.vy += tc.macroY;
           }
 
-          n.vx += (WORLD_CX - n.x) * kCenter * alpha;
-          n.vy += (WORLD_CY - n.y) * kCenter * alpha;
+          n.vx += (WORLD_CX - n.x) * kCenter * stepA;
+          n.vy += (WORLD_CY - n.y) * kCenter * stepA;
         }
 
         n.vx *= damping;
         n.vy *= damping;
 
-        const spd = Math.hypot(n.vx, n.vy);
+        const spd = Math.sqrt(n.vx * n.vx + n.vy * n.vy);
         if (spd > maxSpeed) {
           const s = maxSpeed / spd;
           n.vx *= s;
           n.vy *= s;
         }
 
-        n.x += n.vx;
-        n.y += n.vy;
+        n.x += n.vx * dt;
+        n.y += n.vy * dt;
       }
 
-      // 5. Hard multi-pass circle collision separation guarantees zero overlap
-      resolveCollisions(colIterations);
+      // 5. Smooth multi-pass circle collision separation (zero overlap, zero snap-jitter)
+      resolveCollisions(colIterations, colRelax);
 
       let maxDisp = 0;
       for (let i = 0; i < nLen; i++) {
         const n = nodes[i];
         if (n === state.draggedNode) continue;
-        const d = Math.hypot(n.x - n._px, n.y - n._py);
-        if (d > maxDisp) maxDisp = d;
+        const dx = n.x - n._px;
+        const dy = n.y - n._py;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > maxDisp) maxDisp = d2;
       }
-      return maxDisp;
+      return Math.sqrt(maxDisp) / Math.max(0.5, dt);
     }
 
     /* =====================================================================
@@ -3369,12 +3510,18 @@
     function updateHoverLabel() {
       const n = (!state.isMobile && !state.openCardId && !state.searchQuery) ? state.hoveredNode : null;
       if (!n) {
-        hoverLabel.classList.remove("visible");
+        if (state.lastHoverLabelId !== null) {
+          state.lastHoverLabelId = null;
+          hoverLabel.classList.remove("visible");
+        }
         return;
       }
+      if (state.lastHoverLabelId !== n.id) {
+        state.lastHoverLabelId = n.id;
+        hoverLabel.style.setProperty("--lbl-color", n.color);
+        hoverLabel.innerHTML = `<span class="lbl-dot${n.isFrontier ? " is-frontier" : ""}"></span><span class="lbl-text">${esc(n.title)}</span>`;
+      }
       const p = worldToScreen(n.x, n.y);
-      hoverLabel.style.setProperty("--lbl-color", n.color);
-      hoverLabel.innerHTML = `<span class="lbl-dot${n.isFrontier ? " is-frontier" : ""}"></span><span class="lbl-text">${esc(n.title)}</span>`;
       const yOff = -(n.r * state.cam.scale + 12);
       hoverLabel.style.transform = `translate3d(${Math.round(p.x)}px, ${Math.round(p.y + yOff)}px, 0) translate(-50%, -100%)`;
       hoverLabel.classList.add("visible");
@@ -4292,20 +4439,25 @@
 
     function mainLoop(now) {
       state.rafId = null;
+      const dt = state.lastLoopTime
+        ? Math.min(1.5, Math.max(0.35, (now - state.lastLoopTime) / 16.667))
+        : 1.0;
+      state.lastLoopTime = now;
+
       let keepRunning = false;
 
-      if (state.simAlpha > 0.01 || state.simAlphaTarget > 0 || state.draggedNode || now < state.simHoldUntil) {
+      if (state.simAlpha > 0.008 || state.simAlphaTarget > 0 || state.draggedNode || now < state.simHoldUntil) {
         if (state.draggedNode) {
-          state.simAlpha = Math.max(state.simAlpha, state.simAlphaTarget);
+          state.simAlpha += (state.simAlphaTarget - state.simAlpha) * Math.min(1, 0.22 * dt);
         } else if (now >= state.simHoldUntil) {
-          state.simAlpha += (state.simAlphaTarget - state.simAlpha) * 0.045;
+          state.simAlpha *= Math.pow(0.955, dt);
         }
-        const maxDisp = stepPhysics(Math.max(0.05, state.simAlpha), 3);
+        const maxDisp = stepPhysics(Math.max(0.04, state.simAlpha), dt, 2, 0.65);
         state.needsRender = true;
 
-        if (!state.draggedNode && maxDisp < 0.035) {
+        if (!state.draggedNode && maxDisp < 0.025 && now >= state.simHoldUntil) {
           state.simCalmFrames++;
-          if (state.simCalmFrames >= 12) {
+          if (state.simCalmFrames >= 10) {
             state.simAlpha = 0;
             state.simHoldUntil = 0;
             state.simCalmFrames = 0;
@@ -4314,7 +4466,7 @@
           }
         } else {
           state.simCalmFrames = 0;
-          if (state.simAlpha > 0.01 || state.simAlphaTarget > 0 || state.draggedNode || now < state.simHoldUntil) {
+          if (state.simAlpha > 0.008 || state.simAlphaTarget > 0 || state.draggedNode || now < state.simHoldUntil) {
             keepRunning = true;
           }
         }
@@ -4347,18 +4499,18 @@
 
           const dx = tx - n.dispX;
           const dy = ty - n.dispY;
-          const dist = Math.hypot(dx, dy);
+          const dist = Math.sqrt(dx * dx + dy * dy);
 
           // Critically-damped smooth spring feel for gliding into oval & retracting home
-          const stiff = returning ? 0.14 : 0.17;
-          const damp = returning ? 0.66 : 0.64;
+          const stiff = (returning ? 0.14 : 0.17) * dt;
+          const damp = Math.pow(returning ? 0.66 : 0.64, dt);
           n.dispVx = (n.dispVx + dx * stiff) * damp;
           n.dispVy = (n.dispVy + dy * stiff) * damp;
-          n.dispX += n.dispVx;
-          n.dispY += n.dispVy;
-          n._pullT += (targetT - n._pullT) * (returning ? 0.16 : 0.20);
+          n.dispX += n.dispVx * dt;
+          n.dispY += n.dispVy * dt;
+          n._pullT += (targetT - n._pullT) * Math.min(1, (returning ? 0.16 : 0.20) * dt);
 
-          const spd = Math.hypot(n.dispVx, n.dispVy);
+          const spd = Math.sqrt(n.dispVx * n.dispVx + n.dispVy * n.dispVy);
           if (dist < snapEps && spd < velEps && Math.abs(targetT - n._pullT) < 0.01) {
             n.dispX = tx;
             n.dispY = ty;
@@ -4380,12 +4532,13 @@
       }
 
       if (state.cameraAnimActive && state.camTarget) {
+        const lerp = Math.min(1, 0.16 * dt);
         const dx = state.camTarget.x - state.cam.x;
         const dy = state.camTarget.y - state.cam.y;
         const ds = state.camTarget.scale - state.cam.scale;
-        state.cam.x += dx * 0.16;
-        state.cam.y += dy * 0.16;
-        state.cam.scale += ds * 0.16;
+        state.cam.x += dx * lerp;
+        state.cam.y += dy * lerp;
+        state.cam.scale += ds * lerp;
         state.needsRender = true;
 
         if (Math.abs(dx) < 0.4 && Math.abs(dy) < 0.4 && Math.abs(ds) < 0.002) {
@@ -4406,6 +4559,8 @@
 
       if (keepRunning) {
         state.rafId = requestAnimationFrame(mainLoop);
+      } else {
+        state.lastLoopTime = 0;
       }
     }
 
@@ -4443,6 +4598,7 @@
         if (Date.now() - lastTouchTime < 500) return;
         if (ev.button !== 0) return;
         pointerDown = true;
+        state.isPointerInteracting = true;
         lastX = ev.clientX;
         lastY = ev.clientY;
         movedDist = 0;
@@ -4475,10 +4631,10 @@
             state.hoveredNode = null;
             edgesCanvas.classList.remove("pointer");
             edgesCanvas.classList.add("panning");
-            // Keep Obsidian-style physics continuously taut while dragging
-            state.simAlphaTarget = 0.78;
-            state.simAlpha = Math.max(state.simAlpha, 0.78);
-            state.simHoldUntil = performance.now() + 2800;
+            // Keep smooth elastic physics active while dragging
+            state.simAlphaTarget = 0.58;
+            state.simAlpha = Math.max(state.simAlpha, 0.35);
+            state.simHoldUntil = performance.now() + 1400;
             state.simCalmFrames = 0;
           }
 
@@ -4493,9 +4649,8 @@
               state.draggedNode.x = w.x;
               state.draggedNode.y = w.y;
             }
-            state.simAlphaTarget = 0.78;
-            state.simAlpha = Math.max(state.simAlpha, 0.78);
-            state.simHoldUntil = performance.now() + 2800;
+            state.simAlphaTarget = 0.58;
+            state.simHoldUntil = performance.now() + 1400;
             state.simCalmFrames = 0;
             requestRender();
           } else if (draggingPan) {
@@ -4548,16 +4703,17 @@
         const pending = state.pendingDragNode;
         const dragged = state.draggedNode;
         pointerDown = false;
+        state.isPointerInteracting = false;
         draggingPan = false;
         state.pendingDragNode = null;
         state.draggedNode = null;
         edgesCanvas.classList.remove("panning");
 
         if (dragged) {
-          // Keep full attractive spring tension alive until nodes fully settle into equilibrium
+          // Smoothly glide back into equilibrium after release
           state.simAlphaTarget = 0;
-          state.simAlpha = Math.max(state.simAlpha, 0.72);
-          state.simHoldUntil = performance.now() + 2800;
+          state.simAlpha = Math.max(state.simAlpha, 0.48);
+          state.simHoldUntil = performance.now() + 900;
           state.simCalmFrames = 0;
           requestRender();
         }
@@ -4584,13 +4740,14 @@
       window.addEventListener("blur", () => {
         if (state.draggedNode) {
           state.simAlphaTarget = 0;
-          state.simAlpha = Math.max(state.simAlpha, 0.65);
-          state.simHoldUntil = performance.now() + 2200;
+          state.simAlpha = Math.max(state.simAlpha, 0.45);
+          state.simHoldUntil = performance.now() + 800;
           state.simCalmFrames = 0;
           requestRender();
         }
         const wasPanning = draggingPan;
         pointerDown = false;
+        state.isPointerInteracting = false;
         draggingPan = false;
         state.pendingDragNode = null;
         state.draggedNode = null;
@@ -4634,6 +4791,7 @@
       edgesCanvas.addEventListener("touchstart", ev => {
         lastTouchTime = Date.now();
         if (state.openCardId || state.folderModalOpen) return;
+        state.isPointerInteracting = true;
         if (document.activeElement === mobileSearchInput) {
           mobileSearchInput.blur();
         }
@@ -4706,6 +4864,7 @@
         lastTouchTime = Date.now();
         let openedCard = false;
         if (touchState.mode === "pan" && ev.touches.length === 0) {
+          state.isPointerInteracting = false;
           const dt = Date.now() - touchState.startTime;
           if (touchState.maxDist < 18 && dt < 500) {
             const changed = ev.changedTouches && ev.changedTouches[0];
@@ -4731,6 +4890,7 @@
             dist: 0, midX: 0, midY: 0
           };
         } else if (ev.touches.length === 0) {
+          state.isPointerInteracting = false;
           touchState.mode = "none";
           ensureCameraInBounds(true);
         }
@@ -4738,6 +4898,7 @@
 
       edgesCanvas.addEventListener("touchcancel", () => {
         lastTouchTime = Date.now();
+        state.isPointerInteracting = false;
         touchState.mode = "none";
         ensureCameraInBounds(true);
       }, { passive: true });
