@@ -233,14 +233,34 @@
       cursor: pointer;
       transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
     }
+    #searchLabelsContainer .graph-label.is-exact {
+      background: rgba(27, 25, 23, 0.97);
+      border: 1px solid rgba(212, 155, 102, 0.78);
+      box-shadow: inset 2px 0 0 var(--search-hl);
+      color: var(--ink-bright);
+    }
+    #searchLabelsContainer .graph-label.is-context {
+      background: rgba(21, 22, 25, 0.88);
+      border: 1px dashed rgba(255, 255, 255, 0.22);
+      color: rgba(217, 220, 225, 0.84);
+    }
     #searchLabelsContainer .graph-label:hover,
     #searchLabelsContainer .graph-label.is-hovered {
       background: var(--surface-hover);
       border-color: var(--border-strong);
+      border-style: solid;
+      color: var(--ink-bright);
+    }
+    #searchLabelsContainer .graph-label.is-exact:hover,
+    #searchLabelsContainer .graph-label.is-exact.is-hovered,
+    #searchLabelsContainer .graph-label.is-exact.is-selected {
+      border-color: var(--search-hl);
+      background: #26221e;
       color: var(--ink-bright);
     }
     #searchLabelsContainer .graph-label.is-selected {
       border-color: var(--border-strong);
+      border-style: solid;
       background: var(--surface-hover);
       color: var(--ink-bright);
     }
@@ -968,13 +988,35 @@
       border-color: rgba(181, 136, 94, 0.45);
       border-left-color: var(--search-hl);
     }
+    .m-res-item.is-exact {
+      border-color: rgba(212, 155, 102, 0.62);
+      border-left-color: var(--search-hl);
+    }
+    .m-res-item.is-context {
+      background: rgba(24, 25, 29, 0.92);
+      border-style: dashed;
+      border-left-style: solid;
+    }
 
-    .m-res-main {
-      min-width: 0;
-      flex: 1 1 auto;
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
+    .m-res-badges {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex: none;
+    }
+
+    .m-res-tag {
+      font: 600 9.5px/1 var(--font-mono);
+      padding: 3px 5px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .m-res-tag.is-exact {
+      border-color: rgba(212, 155, 102, 0.65);
+      color: var(--search-hl);
+      background: rgba(181, 136, 94, 0.12);
     }
 
     .m-res-title {
@@ -1656,6 +1698,7 @@
       searchQuery: "",
       searchMatches: [],
       searchMatchSet: new Set(),
+      searchMatchMeta: new Map(),
       searchSelectedIdx: 0,
       searchHoveredId: null,
       searchSlots: new Map(),
@@ -1792,37 +1835,22 @@
        Local Semantic Search Engine (Graph-Contextual Multilingual E5 Small)
        ===================================================================== */
     function buildNodeAiText(node) {
-      const parts = [node.title || ""];
-      if (node.en) parts.push(`(${node.en})`);
+      // Keep passage focused strictly on the concept's own meaning (without 8-neighbor noise)
+      const parts = [];
+      const head = node.en ? `${node.title} (${node.en})` : (node.title || "");
+      if (head) parts.push(head);
       if (Array.isArray(node.aliases) && node.aliases.length) {
-        parts.push(`Další názvy: ${node.aliases.join(", ")}.`);
+        parts.push(node.aliases.join(", "));
       }
       const th = node.theme ? themeMap.get(node.theme) : null;
-      if (th && th.label) parts.push(`Oblast: ${th.label}.`);
+      if (th && th.label) parts.push(th.label);
       if (node.def) parts.push(node.def);
       if (node.why) parts.push(node.why);
       if (Array.isArray(node.facts) && node.facts.length) {
         parts.push(node.facts.join(" "));
       }
 
-      // Include immediate graph neighbors and edge reasons for richer semantic context
-      const neighbors = adj.get(node.id);
-      if (neighbors && neighbors.size > 0) {
-        const relParts = [];
-        let count = 0;
-        for (const [nbId, why] of neighbors.entries()) {
-          if (count >= 8) break;
-          const nb = nodeMap.get(nbId);
-          if (!nb) continue;
-          relParts.push(why ? `${nb.title} (${why})` : nb.title);
-          count++;
-        }
-        if (relParts.length) {
-          parts.push(`Souvisí s: ${relParts.join(", ")}.`);
-        }
-      }
-
-      return `passage: ${parts.join(" ").replace(/\s+/g, " ").trim()}`;
+      return `passage: ${parts.join(". ").replace(/\s+/g, " ").trim()}`;
     }
 
     function tryAutoloadEmbeddings() {
@@ -1940,7 +1968,7 @@
 
       for (const n of nodes) {
         const text = buildNodeAiText(n);
-        const h = hashString(text);
+        const h = hashString("v3|" + text);
         aiState.hashes.set(n.id, h);
 
         const fromDb = cached.get(n.id);
@@ -2013,72 +2041,84 @@
     }
 
     async function computeSemanticMatches(query) {
+      const qTrim = String(query || "").trim();
+      if (qTrim.length < 3) return [];
       if (!aiState.extractor || aiState.vectors.size === 0) return [];
-      const qVec = await embedQuery(query);
+      const qVec = await embedQuery(qTrim);
       if (!qVec) return [];
 
       // 1. Raw cosine similarities across all embedded nodes
+      const entries = [];
       const rawSim = new Map();
-      let sum = 0;
-      let count = 0;
       for (const n of nodes) {
         const vec = aiState.vectors.get(n.id);
         if (!vec) continue;
         const sim = dotProduct(qVec, vec);
         rawSim.set(n.id, sim);
-        sum += sim;
-        count++;
+        entries.push({ node: n, raw: sim });
       }
-      if (count === 0) return [];
-      const rawMean = sum / count;
+      if (entries.length < 4) return [];
 
-      // 2. Gentle 1-hop graph propagation boost (neighbors reinforce connected concepts)
-      const blended = [];
-      let bSum = 0;
-      for (const n of nodes) {
-        const base = rawSim.get(n.id);
-        if (base === undefined) continue;
-        let top1 = rawMean;
-        let top2 = rawMean;
-        const nbMap = adj.get(n.id);
-        if (nbMap && nbMap.size > 0) {
+      // 2. Robust background distribution (median & IQR prevent true hits from skewing stats)
+      const sortedVals = entries.map(e => e.raw).sort((a, b) => a - b);
+      const len = sortedVals.length;
+      const p25 = sortedVals[Math.floor((len - 1) * 0.25)];
+      const median = sortedVals[Math.floor((len - 1) * 0.50)];
+      const p75 = sortedVals[Math.floor((len - 1) * 0.75)];
+      const iqr = Math.max(0.012, p75 - p25);
+      const robustStd = Math.max(0.010, iqr / 1.349);
+
+      entries.sort((a, b) => b.raw - a.raw);
+      const topRaw = entries[0].raw;
+
+      // 3. Strict calibrated outlier gate for multilingual-e5-small (filters flat noise completely)
+      const strongSet = new Set();
+      const accepted = [];
+      for (let i = 0; i < entries.length && accepted.length < 12; i++) {
+        const item = entries[i];
+        const zRob = (item.raw - median) / robustStd;
+        const gapP75 = item.raw - p75;
+        const dropFromTop = topRaw - item.raw;
+
+        const isStrong = item.raw >= 0.812 && zRob >= 2.15 && gapP75 >= 0.024;
+        const isProminentOutlier = item.raw >= 0.794 && zRob >= 3.1 && gapP75 >= 0.038;
+
+        if ((isStrong || isProminentOutlier) && dropFromTop <= 0.044) {
+          accepted.push({ node: item.node, sim: item.raw, z: zRob });
+          if (item.raw >= 0.822 && zRob >= 2.5) strongSet.add(item.node.id);
+        }
+      }
+
+      // 4. Unbiased 1-hop confirmation: if a node is directly linked to a strong semantic hit
+      //    AND is itself clearly above background, include it gently without hub-degree bias
+      if (strongSet.size > 0 && accepted.length < 10) {
+        const acceptedIds = new Set(accepted.map(a => a.node.id));
+        const extra = [];
+        for (const strongId of strongSet) {
+          const nbMap = adj.get(strongId);
+          if (!nbMap) continue;
           for (const nbId of nbMap.keys()) {
-            const ns = rawSim.get(nbId);
-            if (ns === undefined) continue;
-            if (ns > top1) {
-              top2 = top1;
-              top1 = ns;
-            } else if (ns > top2) {
-              top2 = ns;
+            if (acceptedIds.has(nbId)) continue;
+            const sim = rawSim.get(nbId);
+            if (sim === undefined) continue;
+            const zRob = (sim - median) / robustStd;
+            if (sim >= 0.798 && zRob >= 1.65 && (topRaw - sim) <= 0.055) {
+              const nbNode = nodeMap.get(nbId);
+              if (nbNode) {
+                acceptedIds.add(nbId);
+                extra.push({ node: nbNode, sim: sim + 0.004, z: zRob });
+              }
             }
           }
         }
-        const nbBoost = Math.max(0, ((top1 + top2) * 0.5) - rawMean) * 0.28;
-        const score = base + nbBoost;
-        blended.push({ node: n, sim: score, raw: base });
-        bSum += score;
-      }
-
-      const mean = bSum / blended.length;
-      let varSum = 0;
-      for (let i = 0; i < blended.length; i++) {
-        const d = blended[i].sim - mean;
-        varSum += d * d;
-      }
-      const std = Math.max(0.008, Math.sqrt(varSum / blended.length));
-
-      blended.sort((a, b) => b.sim - a.sim);
-
-      // 3. Adaptive Z-score cutoff
-      const results = [];
-      for (let i = 0; i < blended.length && results.length < 12; i++) {
-        const item = blended[i];
-        const z = (item.sim - mean) / std;
-        if (z >= 1.35 && item.sim >= 0.72) {
-          results.push({ node: item.node, sim: item.sim, z });
+        extra.sort((a, b) => b.sim - a.sim);
+        for (let i = 0; i < extra.length && accepted.length < 10; i++) {
+          accepted.push(extra[i]);
         }
       }
-      return results;
+
+      accepted.sort((a, b) => b.sim - a.sim);
+      return accepted.slice(0, 10);
     }
 
     /* =====================================================================
@@ -2182,7 +2222,8 @@
           crossSubjectThemes: [],
           _searchTitle: normalize(c.title || id),
           _searchAlt: normalize([c.en || "", ...aliases].join(" ")),
-          _searchBody: normalize([c.def || c.definition || "", ...facts, th.label, ...predmet].join(" "))
+          _searchBody: normalize([c.def || c.definition || "", ...facts].join(" ")),
+          _searchMeta: normalize([th.label, ...predmet].join(" "))
         };
 
         conceptMap.set(id, node);
@@ -2237,7 +2278,8 @@
           crossSubjectThemes: [],
           _searchTitle: normalize(f.title || id),
           _searchAlt: normalize([f.en || "", ...(Array.isArray(f.aliases) ? f.aliases : [])].join(" ")),
-          _searchBody: normalize(f.why || f.def || "")
+          _searchBody: normalize([f.why || f.def || "", ...(Array.isArray(f.facts) ? f.facts : [])].join(" ")),
+          _searchMeta: "hranice poznani"
         };
         nodes.push(node);
         nodeMap.set(id, node);
@@ -3303,12 +3345,17 @@
       edgesCtx.setLineDash([]);
 
       // Draw ALL edges on Layer 1 (strictly underneath #searchOverlay so stretched edges never cover the typed word)
-      const baseLw = Math.max(0.65, Math.min(1.5, 1.0 / Math.max(0.25, s)));
+      const denseGraph = nodes.length > 400;
+      const baseScreenW = denseGraph
+        ? Math.max(1.0, Math.min(1.85, 1.05 + s * 0.35))
+        : Math.max(1.3, Math.min(2.35, 1.38 + s * 0.42));
+      const baseLw = baseScreenW / Math.max(0.18, s);
       const hlEdges = [];
       const searchMatchEdges = [];
       const searchNeighborEdges = [];
       const searchFocusEdges = [];
       const frontierEdges = [];
+      const bridgeVisEdges = [];
 
       const selectedSearchId = isSearch && state.searchMatches[state.searchSelectedIdx]
         ? state.searchMatches[state.searchSelectedIdx].id
@@ -3316,7 +3363,9 @@
       const activeSearchFocusId = isSearch ? (state.searchHoveredId || selectedSearchId) : null;
 
       edgesCtx.lineWidth = baseLw;
-      edgesCtx.strokeStyle = focusNode ? "rgba(255, 255, 255, 0.045)" : "rgba(255, 255, 255, 0.088)";
+      edgesCtx.strokeStyle = focusNode
+        ? "rgba(255, 255, 255, 0.068)"
+        : (denseGraph ? "rgba(255, 255, 255, 0.135)" : "rgba(255, 255, 255, 0.19)");
       edgesCtx.beginPath();
 
       for (let i = 0; i < links.length; i++) {
@@ -3358,16 +3407,36 @@
           frontierEdges.push({ ax, ay, bx, by });
           continue;
         }
+        if (!lk.sameIsland) {
+          bridgeVisEdges.push({ ax, ay, bx, by });
+          continue;
+        }
         edgesCtx.moveTo(ax, ay);
         edgesCtx.lineTo(bx, by);
       }
       edgesCtx.stroke();
 
+      // Cross-island bridge links (clearly visible, subtly softer than tight island links)
+      if (bridgeVisEdges.length > 0) {
+        edgesCtx.beginPath();
+        edgesCtx.lineWidth = (baseScreenW * 0.92) / Math.max(0.18, s);
+        edgesCtx.strokeStyle = focusNode
+          ? "rgba(255, 255, 255, 0.05)"
+          : (denseGraph ? "rgba(255, 255, 255, 0.10)" : "rgba(255, 255, 255, 0.145)");
+        for (let i = 0; i < bridgeVisEdges.length; i++) {
+          const e = bridgeVisEdges[i];
+          edgesCtx.moveTo(e.ax, e.ay);
+          edgesCtx.lineTo(e.bx, e.by);
+        }
+        edgesCtx.stroke();
+      }
+
       // Dashed edges to frontier nodes
       if (frontierEdges.length > 0) {
         edgesCtx.beginPath();
-        edgesCtx.strokeStyle = focusNode ? "rgba(255, 255, 255, 0.035)" : "rgba(255, 255, 255, 0.07)";
-        edgesCtx.setLineDash([4 / s, 5 / s]);
+        edgesCtx.lineWidth = (baseScreenW * 0.9) / Math.max(0.18, s);
+        edgesCtx.strokeStyle = focusNode ? "rgba(255, 255, 255, 0.05)" : "rgba(255, 255, 255, 0.14)";
+        edgesCtx.setLineDash([5 / Math.max(0.25, s), 5 / Math.max(0.25, s)]);
         for (let i = 0; i < frontierEdges.length; i++) {
           const e = frontierEdges[i];
           edgesCtx.moveTo(e.ax, e.ay);
@@ -3380,8 +3449,8 @@
       // Real stretched edges connecting oval matches back to their graph neighbors (behind #searchOverlay veil)
       if (searchNeighborEdges.length > 0) {
         edgesCtx.beginPath();
-        edgesCtx.lineWidth = Math.max(0.75, 1.05 / Math.max(0.3, s));
-        edgesCtx.strokeStyle = "rgba(217, 220, 225, 0.22)";
+        edgesCtx.lineWidth = Math.max(1.2, 1.45 / Math.max(0.22, s));
+        edgesCtx.strokeStyle = "rgba(217, 220, 225, 0.28)";
         for (let i = 0; i < searchNeighborEdges.length; i++) {
           const e = searchNeighborEdges[i];
           edgesCtx.moveTo(e.ax, e.ay);
@@ -3393,8 +3462,8 @@
       // Real edges between two nodes currently in the Search Oval (behind #searchOverlay veil)
       if (searchMatchEdges.length > 0) {
         edgesCtx.beginPath();
-        edgesCtx.lineWidth = Math.max(0.95, 1.35 / Math.max(0.3, s));
-        edgesCtx.strokeStyle = "rgba(217, 220, 225, 0.42)";
+        edgesCtx.lineWidth = Math.max(1.5, 1.95 / Math.max(0.22, s));
+        edgesCtx.strokeStyle = "rgba(230, 234, 240, 0.54)";
         for (let i = 0; i < searchMatchEdges.length; i++) {
           const e = searchMatchEdges[i];
           edgesCtx.moveTo(e.ax, e.ay);
@@ -3406,8 +3475,8 @@
       // Edges of the currently selected or hovered search result (still cleanly behind #searchTextBox)
       if (searchFocusEdges.length > 0) {
         edgesCtx.beginPath();
-        edgesCtx.lineWidth = Math.max(1.1, 1.6 / Math.max(0.3, s));
-        edgesCtx.strokeStyle = "rgba(242, 244, 247, 0.56)";
+        edgesCtx.lineWidth = Math.max(1.8, 2.45 / Math.max(0.22, s));
+        edgesCtx.strokeStyle = "rgba(242, 244, 247, 0.74)";
         for (let i = 0; i < searchFocusEdges.length; i++) {
           const e = searchFocusEdges[i];
           edgesCtx.moveTo(e.ax, e.ay);
@@ -3419,8 +3488,8 @@
       // Highlighted edges for hover / open card
       if (hlEdges.length > 0) {
         edgesCtx.beginPath();
-        edgesCtx.lineWidth = Math.max(1.0, 1.5 / Math.max(0.3, s));
-        edgesCtx.strokeStyle = "rgba(217, 220, 225, 0.42)";
+        edgesCtx.lineWidth = Math.max(1.65, Math.min(2.9, 1.95 + s * 0.45)) / Math.max(0.22, s);
+        edgesCtx.strokeStyle = "rgba(232, 236, 242, 0.64)";
         for (let i = 0; i < hlEdges.length; i++) {
           const e = hlEdges[i];
           edgesCtx.moveTo(e.ax, e.ay);
@@ -3436,8 +3505,11 @@
         const n = nodes[i];
         const nx = n._pullActive ? n.dispX : n.x;
         const ny = n._pullActive ? n.dispY : n.y;
-        const isPulledMatch = isSearch && state.searchSlots.has(n.id);
-        const ovalR = Math.max(n.r, 7.2 / Math.max(0.28, s));
+        const slot = isSearch ? state.searchSlots.get(n.id) : null;
+        const isPulledMatch = Boolean(slot);
+        const isExactMatch = Boolean(slot && slot.isExact);
+        const targetScreenR = isExactMatch ? 8.2 : 6.4;
+        const ovalR = Math.max(n.r, targetScreenR / Math.max(0.28, s));
         const drawR = n._pullT > 0.001 ? (n.r + (ovalR - n.r) * n._pullT) : n.r;
 
         if (!isPulledMatch && (nx + drawR < minX || nx - drawR > maxX || ny + drawR < minY || ny - drawR > maxY)) {
@@ -3461,26 +3533,41 @@
           ctx.fill();
           ctx.strokeStyle = isDimmed
             ? "rgba(108, 112, 120, 0.35)"
-            : (isSearchHighlight ? "#f2f4f7" : "#a8adb8");
-          ctx.lineWidth = Math.max(1.1, (isSearchHighlight ? 2.0 : 1.5) / Math.max(0.4, s));
+            : (isSearchHighlight ? "#f2f4f7" : (isExactMatch ? "#d49b66" : "#a8adb8"));
+          ctx.lineWidth = Math.max(1.1, (isSearchHighlight || isExactMatch ? 2.1 : 1.5) / Math.max(0.4, s));
           ctx.setLineDash([3 / Math.max(0.5, s), 3 / Math.max(0.5, s)]);
           ctx.stroke();
           ctx.setLineDash([]);
         } else {
           ctx.beginPath();
           ctx.arc(nx, ny, drawR, 0, Math.PI * 2);
-          ctx.fillStyle = isDimmed ? hexToRgba(n.color, 0.42) : n.color;
+          ctx.fillStyle = isDimmed
+            ? hexToRgba(n.color, 0.42)
+            : (isPulledMatch && !isExactMatch ? hexToRgba(n.color, 0.86) : n.color);
           ctx.fill();
 
           if (n === focusNode || isSearchHighlight) {
             ctx.strokeStyle = "#f2f4f7";
-            ctx.lineWidth = Math.max(1.4, 2.2 / Math.max(0.4, s));
+            ctx.lineWidth = Math.max(1.5, 2.3 / Math.max(0.4, s));
+            ctx.stroke();
+          } else if (isPulledMatch && isExactMatch) {
+            ctx.strokeStyle = "#d49b66";
+            ctx.lineWidth = Math.max(1.4, 2.0 / Math.max(0.4, s));
             ctx.stroke();
           } else if (isPulledMatch) {
-            ctx.strokeStyle = "rgba(242, 244, 247, 0.28)";
-            ctx.lineWidth = Math.max(1.0, 1.35 / Math.max(0.4, s));
+            ctx.strokeStyle = "rgba(217, 220, 225, 0.32)";
+            ctx.lineWidth = Math.max(0.95, 1.25 / Math.max(0.4, s));
             ctx.stroke();
           }
+        }
+
+        // Extra crisp outer halo ring on exact search matches so they clearly stand out from contextual hits
+        if (isPulledMatch && isExactMatch) {
+          ctx.beginPath();
+          ctx.arc(nx, ny, drawR + 3.2 / Math.max(0.35, s), 0, Math.PI * 2);
+          ctx.strokeStyle = isSearchHighlight ? "rgba(242, 244, 247, 0.72)" : "rgba(212, 155, 102, 0.68)";
+          ctx.lineWidth = Math.max(1.1, 1.35 / Math.max(0.4, s));
+          ctx.stroke();
         }
 
         if (n.status === "conflict" && !isDimmed) {
@@ -3528,75 +3615,253 @@
     }
 
     /* =====================================================================
-       Hybrid Search Engine (Instant Lexical + Graph-Contextual Semantic)
+       Hybrid Search Engine (Exact Substring + Czech Stem + Semantic Context)
        ===================================================================== */
+    function isAsciiAlnum(ch) {
+      return (ch >= 48 && ch <= 57) || (ch >= 97 && ch <= 122);
+    }
+
+    function hasWordStart(haystack, needle) {
+      if (!haystack || !needle) return false;
+      let idx = haystack.indexOf(needle);
+      while (idx !== -1) {
+        if (idx === 0 || !isAsciiAlnum(haystack.charCodeAt(idx - 1))) return true;
+        idx = haystack.indexOf(needle, idx + 1);
+      }
+      return false;
+    }
+
+    function hasWholeWord(haystack, needle) {
+      if (!haystack || !needle) return false;
+      let idx = haystack.indexOf(needle);
+      while (idx !== -1) {
+        const prevOk = idx === 0 || !isAsciiAlnum(haystack.charCodeAt(idx - 1));
+        const end = idx + needle.length;
+        const nextOk = end >= haystack.length || !isAsciiAlnum(haystack.charCodeAt(end));
+        if (prevOk && nextOk) return true;
+        idx = haystack.indexOf(needle, idx + 1);
+      }
+      return false;
+    }
+
+    const CZECH_SUFFIXES = [
+      "osti", "nost", "icky", "icka", "icke", "ovou", "ove", "ova", "ovy",
+      "ych", "ymi", "ami", "ach", "em", "ou", "um", "am", "ym", "a", "e", "i", "o", "u", "y"
+    ];
+
+    function czechStem(word) {
+      if (!word || word.length < 5) return word;
+      for (let i = 0; i < CZECH_SUFFIXES.length; i++) {
+        const suf = CZECH_SUFFIXES[i];
+        if (word.endsWith(suf) && word.length - suf.length >= 4) {
+          return word.slice(0, word.length - suf.length);
+        }
+      }
+      return word;
+    }
+
     function runLexicalSearch(query) {
       const q = normalize(query.trim());
-      if (!q) return [];
+      if (!q) return { exact: [], context: [] };
       const tokens = q.split(/\s+/).filter(Boolean);
-      const scored = [];
+      const stems = tokens.map(t => (t.length >= 5 ? czechStem(t) : ""));
+      const shortQuery = q.length <= 2;
+      const exactHits = [];
+      const contextHits = [];
 
       for (let i = 0; i < nodes.length; i++) {
         const n = nodes[i];
-        let score = 0;
-        const title = n._searchTitle;
-        const alt = n._searchAlt;
-        const body = n._searchBody;
+        const title = n._searchTitle || "";
+        const alt = n._searchAlt || "";
+        const body = n._searchBody || "";
+        const meta = n._searchMeta || "";
 
-        if (title === q) score += 1000;
-        else if (title.startsWith(q)) score += 720;
-        else if (title.includes(q)) score += 500;
+        let exactScore = 0;
+        let exactInTitle = false;
 
-        if (alt && alt.includes(q)) score += 360;
-        if (body && body.includes(q)) score += 170;
+        if (tokens.length === 1) {
+          if (title === q) { exactScore += 1200; exactInTitle = true; }
+          else if (title.startsWith(q)) { exactScore += 880; exactInTitle = true; }
+          else if (hasWordStart(title, q)) { exactScore += 720; exactInTitle = true; }
+          else if (!shortQuery && title.includes(q)) { exactScore += 540; exactInTitle = true; }
 
-        if (tokens.length > 1) {
-          let allHit = true;
-          let tokenPts = 0;
-          for (const tk of tokens) {
-            if (title.includes(tk)) tokenPts += 160;
-            else if (alt && alt.includes(tk)) tokenPts += 110;
-            else if (body && body.includes(tk)) tokenPts += 60;
-            else allHit = false;
+          if (alt) {
+            if (hasWholeWord(alt, q)) exactScore += 480;
+            else if (hasWordStart(alt, q)) exactScore += 390;
+            else if (!shortQuery && alt.includes(q)) exactScore += 290;
           }
-          if (allHit) score += 220 + tokenPts;
-          else if (tokenPts > 0) score += tokenPts * 0.45;
+
+          // For 1-2 char queries skip body matches; for 3-4 char queries require word start in body
+          // so e.g. "dna" does not falsely match "jedna" or "žádná"
+          if (!shortQuery && body) {
+            if (hasWholeWord(body, q)) exactScore += 270;
+            else if (hasWordStart(body, q)) exactScore += 210;
+            else if (q.length >= 5 && body.includes(q)) exactScore += 145;
+          }
+          if (!shortQuery && meta) {
+            if (hasWordStart(meta, q)) exactScore += 130;
+            else if (q.length >= 5 && meta.includes(q)) exactScore += 85;
+          }
+        } else {
+          // Multi-word query: exact if full phrase appears or every token appears literally
+          if (title.includes(q)) { exactScore += 1050; exactInTitle = true; }
+          else if (alt.includes(q)) exactScore += 620;
+          else if (body.includes(q)) exactScore += 420;
+
+          let allMatched = true;
+          let tokPts = 0;
+          let matchedTokens = 0;
+          for (const tk of tokens) {
+            let hitTk = 0;
+            if (hasWordStart(title, tk)) { hitTk = 260; exactInTitle = true; }
+            else if (tk.length >= 3 && title.includes(tk)) { hitTk = 190; exactInTitle = true; }
+            else if (hasWordStart(alt, tk) || (tk.length >= 3 && alt.includes(tk))) hitTk = 150;
+            else if (hasWordStart(body, tk) || (tk.length >= 5 && body.includes(tk))) hitTk = 95;
+            else if (hasWordStart(meta, tk)) hitTk = 65;
+
+            if (hitTk > 0) {
+              tokPts += hitTk;
+              matchedTokens++;
+            } else {
+              allMatched = false;
+            }
+          }
+
+          if (allMatched) {
+            exactScore += 260 + tokPts;
+          } else if (exactScore === 0 && matchedTokens > 0 && tokPts >= 90) {
+            contextHits.push({
+              node: n,
+              score: tokPts * 0.55 + Math.min(18, (n.degree || 0) * 1.1),
+              isExact: false,
+              reason: "partial"
+            });
+          }
         }
 
-        if (score > 0) {
-          score += Math.min(25, (n.degree || 0) * 1.5);
-          scored.push({ node: n, score, lexical: true });
+        if (exactScore > 0) {
+          exactScore += Math.min(28, (n.degree || 0) * 1.4);
+          exactHits.push({ node: n, score: exactScore, isExact: true, exactInTitle });
+          continue;
+        }
+
+        // Czech morphological stem match (e.g. "gravitace" -> "gravitační", "bunky" -> "buňka")
+        let stemPts = 0;
+        for (let t = 0; t < stems.length; t++) {
+          const st = stems[t];
+          if (!st || st === tokens[t]) continue;
+          if (hasWordStart(title, st)) stemPts += 260;
+          else if (hasWordStart(alt, st)) stemPts += 190;
+          else if (hasWordStart(body, st)) stemPts += 120;
+          else if (hasWordStart(meta, st)) stemPts += 80;
+        }
+        if (stemPts > 0) {
+          contextHits.push({
+            node: n,
+            score: stemPts + Math.min(18, (n.degree || 0) * 1.0),
+            isExact: false,
+            reason: "stem"
+          });
         }
       }
 
-      scored.sort((a, b) => b.score - a.score || a.node.title.localeCompare(b.node.title, "cs"));
-      return scored.slice(0, 24);
+      exactHits.sort((a, b) => b.score - a.score || a.node.title.localeCompare(b.node.title, "cs"));
+      contextHits.sort((a, b) => b.score - a.score || a.node.title.localeCompare(b.node.title, "cs"));
+      return {
+        exact: exactHits.slice(0, 16),
+        context: contextHits.slice(0, 14)
+      };
     }
 
-    function applyMergedSearchMatches(query, lexicalHits, semanticHits) {
-      const mergedMap = new Map();
-      for (const h of lexicalHits) {
-        mergedMap.set(h.node.id, { node: h.node, score: h.score });
+    function applyMergedSearchMatches(query, lexicalResult, semanticHits) {
+      const exactMap = new Map();
+      const contextMap = new Map();
+
+      for (const h of lexicalResult.exact) {
+        exactMap.set(h.node.id, {
+          node: h.node,
+          score: h.score,
+          isExact: true,
+          exactInTitle: Boolean(h.exactInTitle)
+        });
       }
+
+      for (const c of lexicalResult.context) {
+        if (exactMap.has(c.node.id)) continue;
+        contextMap.set(c.node.id, {
+          node: c.node,
+          score: c.score,
+          isExact: false,
+          reason: c.reason || "context"
+        });
+      }
+
       for (let i = 0; i < semanticHits.length; i++) {
         const s = semanticHits[i];
-        const semScore = 115 + Math.max(0, (s.z - 1.0) * 55) - i * 3;
-        const existing = mergedMap.get(s.node.id);
-        if (existing) {
-          existing.score += semScore * 0.55;
+        const semScore = 150 + Math.max(0, (s.z - 1.5) * 65) + Math.max(0, (s.sim - 0.80) * 900) - i * 4;
+        if (exactMap.has(s.node.id)) {
+          exactMap.get(s.node.id).score += semScore * 0.25;
         } else {
-          mergedMap.set(s.node.id, { node: s.node, score: semScore });
+          const existing = contextMap.get(s.node.id);
+          if (existing) {
+            existing.score += semScore;
+          } else {
+            contextMap.set(s.node.id, {
+              node: s.node,
+              score: semScore,
+              isExact: false,
+              reason: "semantic"
+            });
+          }
         }
       }
 
-      const ranked = Array.from(mergedMap.values())
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 18)
-        .map(x => x.node);
+      const exactList = Array.from(exactMap.values())
+        .sort((a, b) => b.score - a.score || a.node.title.localeCompare(b.node.title, "cs"));
 
-      state.searchMatches = ranked;
-      state.searchMatchSet = new Set(ranked.map(n => n.id));
-      state.searchSelectedIdx = Math.min(state.searchSelectedIdx, Math.max(0, ranked.length - 1));
+      // If AI is not ready yet and we have exact hits but few contextual hits, offer immediate
+      // direct neighbors of the top exact match as lightweight graph context
+      if (exactList.length > 0 && contextMap.size < 4 && aiState.status !== "ready") {
+        const anchorLimit = Math.min(2, exactList.length);
+        for (let a = 0; a < anchorLimit; a++) {
+          const nbMap = adj.get(exactList[a].node.id);
+          if (!nbMap) continue;
+          for (const nbId of nbMap.keys()) {
+            if (exactMap.has(nbId) || contextMap.has(nbId)) continue;
+            const nb = nodeMap.get(nbId);
+            if (!nb) continue;
+            contextMap.set(nbId, {
+              node: nb,
+              score: 60 + Math.min(20, (nb.degree || 0) * 1.5) - a * 10,
+              isExact: false,
+              reason: "neighbor"
+            });
+          }
+        }
+      }
+
+      const contextList = Array.from(contextMap.values())
+        .sort((a, b) => b.score - a.score || a.node.title.localeCompare(b.node.title, "cs"));
+
+      const maxExact = contextList.length > 0 ? 10 : 12;
+      const maxContext = exactList.length > 0 ? 10 : 10;
+      const finalExact = exactList.slice(0, maxExact);
+      const finalContext = contextList.slice(0, maxContext);
+      const combined = [...finalExact, ...finalContext];
+
+      state.searchMatchMeta = new Map();
+      combined.forEach(item => {
+        state.searchMatchMeta.set(item.node.id, {
+          isExact: item.isExact,
+          exactInTitle: Boolean(item.exactInTitle),
+          score: item.score,
+          reason: item.reason || (item.isExact ? "exact" : "context")
+        });
+      });
+
+      state.searchMatches = combined.map(x => x.node);
+      state.searchMatchSet = new Set(state.searchMatches.map(n => n.id));
+      state.searchSelectedIdx = Math.min(state.searchSelectedIdx, Math.max(0, state.searchMatches.length - 1));
 
       if (state.isMobile) {
         renderMobileSearchUI();
@@ -3609,15 +3874,15 @@
     function scheduleSemanticSearch(query, delayMs = 180) {
       clearTimeout(state.semanticDebounceTimer);
       const qTrim = query.trim();
-      if (qTrim.length < 2) return;
+      if (qTrim.length < 3) return;
       const nonce = ++state.semanticQueryNonce;
 
       state.semanticDebounceTimer = setTimeout(async () => {
         if (nonce !== state.semanticQueryNonce || state.searchQuery.trim() !== qTrim) return;
         const semHits = await computeSemanticMatches(qTrim);
         if (nonce !== state.semanticQueryNonce || state.searchQuery.trim() !== qTrim) return;
-        const lexHits = runLexicalSearch(qTrim);
-        applyMergedSearchMatches(qTrim, lexHits, semHits);
+        const lexRes = runLexicalSearch(qTrim);
+        applyMergedSearchMatches(qTrim, lexRes, semHits);
       }, delayMs);
     }
 
@@ -3637,6 +3902,7 @@
         state.semanticQueryNonce++;
         state.searchMatches = [];
         state.searchMatchSet.clear();
+        state.searchMatchMeta.clear();
         state.searchSelectedIdx = 0;
         state.searchHoveredId = null;
         state.searchSlots.clear();
@@ -3651,8 +3917,8 @@
 
       state.searchSelectedIdx = 0;
       state.searchHoveredId = null;
-      const lexHits = runLexicalSearch(q);
-      applyMergedSearchMatches(q, lexHits, []);
+      const lexRes = runLexicalSearch(q);
+      applyMergedSearchMatches(q, lexRes, []);
       scheduleSemanticSearch(q, 180);
     }
 
@@ -3670,78 +3936,113 @@
         return;
       }
 
-      const pulled = state.searchMatches.slice(0, 12);
-      const count = pulled.length;
-      if (count === 0) {
+      if (state.searchMatches.length === 0) {
         state.searchAnimActive = true;
         return;
       }
 
-      // Measure central query text box so the Search Oval frames it tightly without overlap
+      const exactNodes = [];
+      const contextNodes = [];
+      for (const n of state.searchMatches) {
+        const meta = state.searchMatchMeta.get(n.id);
+        if (meta && meta.isExact) exactNodes.push(n);
+        else contextNodes.push(n);
+      }
+
+      // Measure central query text box so the inner Search Oval frames it tightly without overlap
       const boxRect = searchTextBox.getBoundingClientRect();
       const halfBoxW = Math.max(70, (boxRect.width || 220) * 0.5);
       const halfBoxH = Math.max(28, (boxRect.height || 78) * 0.5);
 
       const cx = viewW * 0.5;
       const cy = viewH * 0.5;
-      const maxRx = Math.max(140, viewW * 0.5 - 140);
-      const maxRy = Math.max(110, viewH * 0.5 - 86);
-      const idealRx = Math.max(halfBoxW + 86, halfBoxW * 1.28 + 68 + count * 6.5);
-      const idealRy = Math.max(halfBoxH + 72, halfBoxH * 1.45 + 54 + count * 5.5);
-      const rx = Math.min(maxRx, idealRx);
-      const ry = Math.min(maxRy, idealRy);
+      const hasTwoRings = exactNodes.length > 0 && contextNodes.length > 0;
 
-      // Generate evenly distributed angular slots around the Search Oval
-      let angles;
-      if (count === 1) {
-        angles = [-Math.PI / 2];
-      } else if (count === 2) {
-        angles = [-Math.PI / 2, Math.PI / 2];
-      } else {
-        angles = Array.from({ length: count }, (_, k) => -Math.PI / 2 + (k / count) * Math.PI * 2);
-      }
+      const assignRing = (ringNodes, rx, ry, ringIdx, isExact, phaseOffset) => {
+        const count = ringNodes.length;
+        if (count === 0) return;
 
-      // Assign nodes to slots by minimal angular travel from their current position so trajectories never tangle
-      const withAng = pulled.map(n => {
-        const curX = n._pullActive ? n.dispX : n.x;
-        const curY = n._pullActive ? n.dispY : n.y;
-        const p = worldToScreen(curX, curY);
-        return { node: n, origAng: Math.atan2(p.y - cy, p.x - cx) };
-      }).sort((a, b) => a.origAng - b.origAng);
+        let angles;
+        if (count === 1) {
+          angles = [-Math.PI / 2 + phaseOffset];
+        } else if (count === 2) {
+          angles = [-Math.PI / 2 + phaseOffset, Math.PI / 2 + phaseOffset];
+        } else {
+          angles = Array.from({ length: count }, (_, k) => -Math.PI / 2 + phaseOffset + (k / count) * Math.PI * 2);
+        }
 
-      const normAngDiff = (a, b) => {
-        let d = (a - b) % (Math.PI * 2);
-        if (d > Math.PI) d -= Math.PI * 2;
-        if (d < -Math.PI) d += Math.PI * 2;
-        return Math.abs(d);
+        // Assign nodes to ring slots by minimal angular travel so trajectories never tangle
+        const withAng = ringNodes.map(n => {
+          const curX = n._pullActive ? n.dispX : n.x;
+          const curY = n._pullActive ? n.dispY : n.y;
+          const p = worldToScreen(curX, curY);
+          return { node: n, origAng: Math.atan2(p.y - cy, p.x - cx) };
+        }).sort((a, b) => a.origAng - b.origAng);
+
+        const normAngDiff = (a, b) => {
+          let d = (a - b) % (Math.PI * 2);
+          if (d > Math.PI) d -= Math.PI * 2;
+          if (d < -Math.PI) d += Math.PI * 2;
+          return Math.abs(d);
+        };
+
+        let bestShift = 0;
+        let bestCost = Infinity;
+        for (let shift = 0; shift < count; shift++) {
+          let cost = 0;
+          for (let i = 0; i < count; i++) {
+            cost += normAngDiff(withAng[i].origAng, angles[(i + shift) % count]);
+          }
+          if (cost < bestCost) {
+            bestCost = cost;
+            bestShift = shift;
+          }
+        }
+
+        for (let i = 0; i < count; i++) {
+          const n = withAng[i].node;
+          const ang = angles[(i + bestShift) % count];
+          const sx = cx + Math.cos(ang) * rx;
+          const sy = cy + Math.sin(ang) * ry;
+          state.searchSlots.set(n.id, { sx, sy, ang, ring: ringIdx, isExact });
+          if (!n._pullActive) {
+            n.dispX = n.x;
+            n.dispY = n.y;
+            n.dispVx = 0;
+            n.dispVy = 0;
+            n._pullActive = true;
+          }
+        }
       };
 
-      let bestShift = 0;
-      let bestCost = Infinity;
-      for (let shift = 0; shift < count; shift++) {
-        let cost = 0;
-        for (let i = 0; i < count; i++) {
-          cost += normAngDiff(withAng[i].origAng, angles[(i + shift) % count]);
-        }
-        if (cost < bestCost) {
-          bestCost = cost;
-          bestShift = shift;
-        }
-      }
+      if (hasTwoRings) {
+        // Inner ring: Exact matches tightly around the query
+        const innerList = exactNodes.slice(0, 10);
+        const outerList = contextNodes.slice(0, 10);
+        const maxOuterRx = Math.max(210, viewW * 0.5 - 125);
+        const maxOuterRy = Math.max(165, viewH * 0.5 - 74);
 
-      for (let i = 0; i < count; i++) {
-        const n = withAng[i].node;
-        const ang = angles[(i + bestShift) % count];
-        const sx = cx + Math.cos(ang) * rx;
-        const sy = cy + Math.sin(ang) * ry;
-        state.searchSlots.set(n.id, { sx, sy, ang });
-        if (!n._pullActive) {
-          n.dispX = n.x;
-          n.dispY = n.y;
-          n.dispVx = 0;
-          n.dispVy = 0;
-          n._pullActive = true;
-        }
+        const rx1Ideal = Math.max(halfBoxW + 76, halfBoxW * 1.2 + 58 + innerList.length * 5.5);
+        const ry1Ideal = Math.max(halfBoxH + 66, halfBoxH * 1.38 + 48 + innerList.length * 4.5);
+        const rx1 = Math.min(maxOuterRx - 115, rx1Ideal);
+        const ry1 = Math.min(maxOuterRy - 84, ry1Ideal);
+
+        const rx2 = Math.min(maxOuterRx, Math.max(rx1 + 128, rx1 * 1.52 + outerList.length * 5));
+        const ry2 = Math.min(maxOuterRy, Math.max(ry1 + 96, ry1 * 1.52 + outerList.length * 4.5));
+
+        // Stagger outer ring angles halfway between inner ring nodes for crisp visual separation
+        const phase2 = Math.PI / Math.max(3, Math.max(innerList.length, outerList.length));
+        assignRing(innerList, Math.max(halfBoxW + 58, rx1), Math.max(halfBoxH + 54, ry1), 1, true, 0);
+        assignRing(outerList, rx2, ry2, 2, false, phase2);
+      } else {
+        // Single ring: either all exact matches or all contextual matches
+        const isExactOnly = exactNodes.length > 0;
+        const singleList = (isExactOnly ? exactNodes : contextNodes).slice(0, 12);
+        const maxRx = Math.max(140, viewW * 0.5 - 140);
+        const maxRy = Math.max(110, viewH * 0.5 - 86);
+        const idealRx = Math.max(halfBoxW + 86, halfBoxW * 1.28 + 68 + singleList.length * 6.5);
+        const idealRy = Math.max(halfBoxH + 72, halfBoxH * 1.45 + 54 + singleList.length * 5.5);
+        assignRing(singleList, Math.min(maxRx, idealRx), Math.min(maxRy, idealRy), 1, isExactOnly, 0);
       }
 
       state.searchAnimActive = true;
@@ -3757,11 +4058,12 @@
         existing.set(el.dataset.nodeId, el);
       });
 
-      const limit = Math.min(state.searchMatches.length, 12);
       const keepIds = new Set();
 
-      for (let i = 0; i < limit; i++) {
+      for (let i = 0; i < state.searchMatches.length; i++) {
         const n = state.searchMatches[i];
+        const slot = state.searchSlots.get(n.id);
+        if (!slot) continue;
         keepIds.add(n.id);
         let el = existing.get(n.id);
         if (!el) {
@@ -3789,6 +4091,8 @@
           requestAnimationFrame(() => { el.style.opacity = "1"; });
         }
         el.dataset.rankIdx = String(i);
+        el.classList.toggle("is-exact", Boolean(slot.isExact));
+        el.classList.toggle("is-context", !slot.isExact);
         el.innerHTML = `<span class="lbl-dot${n.isFrontier ? " is-frontier" : ""}"></span><span class="lbl-text">${highlightInline(n.title, state.searchQuery)}</span>`;
       }
 
@@ -3809,6 +4113,8 @@
         ? state.searchMatches[state.searchSelectedIdx].id
         : null;
 
+      const placed = [];
+
       for (let i = 0; i < count; i++) {
         const el = items[i];
         const id = el.dataset.nodeId;
@@ -3816,69 +4122,109 @@
         const slot = state.searchSlots.get(id);
         if (!n || !slot) continue;
 
-        // Follow the pulled-out node smoothly at 60fps as it glides to the Search Oval
+        // Follow the pulled-out node smoothly at 60fps as it glides to its ring slot
         const nx = n._pullActive ? n.dispX : n.x;
         const ny = n._pullActive ? n.dispY : n.y;
         const p = worldToScreen(nx, ny);
-        const ovalR = Math.max(n.r, 7.2 / Math.max(0.28, s));
+        const targetScreenR = slot.isExact ? 8.2 : 6.4;
+        const ovalR = Math.max(n.r, targetScreenR / Math.max(0.28, s));
         const curWorldR = n.r + (ovalR - n.r) * n._pullT;
-        const screenR = curWorldR * s;
+        const screenR = curWorldR * s + (slot.isExact ? 3.5 : 0);
         const ang = slot.ang;
         const sinA = Math.sin(ang);
         const cosA = Math.cos(ang);
 
-        let lx = p.x;
-        let ly = p.y;
-        let anchor = "translate(-50%, -100%)";
+        const w = el.offsetWidth || 120;
+        const h = el.offsetHeight || 26;
+        let x0, y0;
 
         // Position label radially outward from its dot so dots NEVER overlap labels or central text
         if (sinA < -0.35) {
-          ly = p.y - (screenR + 10);
-          anchor = "translate(-50%, -100%)";
+          x0 = p.x - w * 0.5;
+          y0 = p.y - (screenR + 10) - h;
         } else if (sinA > 0.35) {
-          ly = p.y + (screenR + 10);
-          anchor = "translate(-50%, 0)";
+          x0 = p.x - w * 0.5;
+          y0 = p.y + (screenR + 10);
         } else if (cosA >= 0) {
-          lx = p.x + (screenR + 12);
-          anchor = "translate(0, -50%)";
+          x0 = p.x + (screenR + 12);
+          y0 = p.y - h * 0.5;
         } else {
-          lx = p.x - (screenR + 12);
-          anchor = "translate(-100%, -50%)";
+          x0 = p.x - (screenR + 12) - w;
+          y0 = p.y - h * 0.5;
         }
 
-        lx = Math.max(12, Math.min(viewW - 12, lx));
-        ly = Math.max(12, Math.min(viewH - 12, ly));
+        x0 = Math.max(10, Math.min(viewW - w - 10, x0));
+        y0 = Math.max(10, Math.min(viewH - h - 10, y0));
+        placed.push({ el, id, x0, y0, w, h, ring: slot.ring });
+      }
 
-        el.style.transform = `translate3d(${Math.round(lx)}px, ${Math.round(ly)}px, 0) ${anchor}`;
-        el.classList.toggle("is-selected", id === selectedId);
-        el.classList.toggle("is-hovered", id === state.searchHoveredId);
+      // Light 2-pass vertical separation so inner and outer ring labels never overlap each other
+      const pad = 5;
+      for (let iter = 0; iter < 2; iter++) {
+        for (let i = 0; i < placed.length; i++) {
+          for (let j = i + 1; j < placed.length; j++) {
+            const a = placed[i];
+            const b = placed[j];
+            const ox = Math.min(a.x0 + a.w, b.x0 + b.w) - Math.max(a.x0, b.x0) + pad;
+            const oy = Math.min(a.y0 + a.h, b.y0 + b.h) - Math.max(a.y0, b.y0) + pad;
+            if (ox > 0 && oy > 0) {
+              const pushY = oy * 0.52;
+              if (a.y0 <= b.y0) {
+                a.y0 = Math.max(10, a.y0 - pushY);
+                b.y0 = Math.min(viewH - b.h - 10, b.y0 + pushY);
+              } else {
+                a.y0 = Math.min(viewH - a.h - 10, a.y0 + pushY);
+                b.y0 = Math.max(10, b.y0 - pushY);
+              }
+            }
+          }
+        }
+      }
+
+      for (let i = 0; i < placed.length; i++) {
+        const item = placed[i];
+        item.el.style.transform = `translate3d(${Math.round(item.x0)}px, ${Math.round(item.y0)}px, 0)`;
+        item.el.classList.toggle("is-selected", item.id === selectedId);
+        item.el.classList.toggle("is-hovered", item.id === state.searchHoveredId);
       }
     }
 
     function renderMobileSearchUI() {
       const matches = state.searchMatches;
       const count = matches.length;
-      mobileSearchMeta.textContent = count > 0
-        ? `${count} ${count === 1 ? "shoda" : (count < 5 ? "shody" : "shod")} · nejlepší dole`
-        : "Žádné shody";
+      let exactCount = 0;
+      for (const n of matches) {
+        const meta = state.searchMatchMeta.get(n.id);
+        if (meta && meta.isExact) exactCount++;
+      }
+      const contextCount = count - exactCount;
 
       if (count === 0) {
+        mobileSearchMeta.textContent = "Žádné shody";
         mobileSearchListInner.innerHTML = `<div class="m-res-empty">Pro „${esc(state.searchQuery.trim())}“ nebyl nalezen žádný pojem.</div>`;
         return;
       }
 
-      // Reverse order so the highest-ranked hit sits right above the thumb / keyboard
+      if (exactCount > 0 && contextCount > 0) {
+        mobileSearchMeta.textContent = `${exactCount} přesné · ${contextCount} kontext · nejlepší dole`;
+      } else {
+        mobileSearchMeta.textContent = `${count} ${count === 1 ? "shoda" : (count < 5 ? "shody" : "shod")} · nejlepší dole`;
+      }
+
+      // Reverse order so the highest-ranked exact hits sit right above the thumb / keyboard
       const bottomUp = matches.slice().reverse();
       const frag = document.createDocumentFragment();
 
       bottomUp.forEach((n, idx) => {
         const isTopHit = idx === bottomUp.length - 1;
+        const meta = state.searchMatchMeta.get(n.id);
+        const isExact = Boolean(meta && meta.isExact);
         const th = n.theme ? themeMap.get(n.theme) : null;
         const subLabel = n.isFrontier ? "Hranice poznání" : (th ? th.label : "Pojem");
 
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = `m-res-item${isTopHit ? " is-top-hit" : ""}`;
+        btn.className = `m-res-item${isTopHit ? " is-top-hit" : ""}${isExact ? " is-exact" : " is-context"}`;
         btn.style.setProperty("--item-color", n.color);
         btn.innerHTML = `
           <div class="m-res-main">
@@ -3888,7 +4234,10 @@
               <span>${esc(subLabel)}</span>
             </div>
           </div>
-          ${n.status === "conflict" ? `<span class="conflict-tag">ROZPOR</span>` : ""}
+          <div class="m-res-badges">
+            ${exactCount > 0 || contextCount > 0 ? `<span class="m-res-tag${isExact ? " is-exact" : ""}">${isExact ? "PŘESNÁ" : "KONTEXT"}</span>` : ""}
+            ${n.status === "conflict" ? `<span class="conflict-tag">ROZPOR</span>` : ""}
+          </div>
         `;
         btn.addEventListener("click", () => {
           mobileSearchInput.blur();
@@ -4940,7 +5289,8 @@
 
         if ((ev.key === "ArrowDown" || ev.key === "ArrowRight") && state.searchMatches.length > 0) {
           ev.preventDefault();
-          state.searchSelectedIdx = (state.searchSelectedIdx + 1) % Math.min(state.searchMatches.length, 12);
+          const lim = Math.max(1, state.searchSlots.size || state.searchMatches.length);
+          state.searchSelectedIdx = (state.searchSelectedIdx + 1) % lim;
           positionDesktopSearchLabels();
           requestRender();
           return;
@@ -4948,7 +5298,7 @@
 
         if ((ev.key === "ArrowUp" || ev.key === "ArrowLeft") && state.searchMatches.length > 0) {
           ev.preventDefault();
-          const lim = Math.min(state.searchMatches.length, 12);
+          const lim = Math.max(1, state.searchSlots.size || state.searchMatches.length);
           state.searchSelectedIdx = (state.searchSelectedIdx - 1 + lim) % lim;
           positionDesktopSearchLabels();
           requestRender();
