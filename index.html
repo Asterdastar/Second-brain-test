@@ -37,7 +37,7 @@
       --conflict-bg: #1e1914;
       --conflict-border: rgba(184, 122, 68, 0.45);
 
-      /* Flat matte warm brown for ambient search & active AI semantic mode */
+      /* Flat matte warm brown for ambient search */
       --search-brown: #b5885e;
       --search-hl: #d49b66;
 
@@ -60,6 +60,7 @@
       margin: 0;
       padding: 0;
       width: 100%;
+      height: 100vh;
       height: 100dvh;
       overflow: hidden;
       overscroll-behavior: none;
@@ -94,6 +95,7 @@
       inset: 0;
       width: 100vw;
       height: 100vh;
+      height: 100dvh;
       display: block;
       z-index: 10;
       cursor: grab;
@@ -167,6 +169,7 @@
       inset: 0;
       width: 100vw;
       height: 100vh;
+      height: 100dvh;
       display: block;
       z-index: 30;
       pointer-events: none;
@@ -294,6 +297,7 @@
       transform: translate(-50%, -50%) translateY(6px);
       width: min(560px, calc(100vw - 32px));
       max-height: min(84vh, 720px);
+      max-height: min(84dvh, 720px);
       background: var(--surface-card);
       border: 1px solid var(--border);
       display: flex;
@@ -756,6 +760,11 @@
       font: 400 13px/1.55 var(--font-body);
       color: var(--ink);
     }
+    .modal-desc code {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--ink-bright);
+    }
     .modal-actions {
       display: flex;
       flex-wrap: wrap;
@@ -998,7 +1007,32 @@
     }
 
     #mobileSearchInput {
-/* ... existing code ... -->
+      flex: 1 1 auto;
+      min-width: 0;
+      min-height: 50px;
+      border: 0;
+      background: transparent;
+      color: var(--ink-bright);
+      padding: 0 14px;
+      font: 400 16px/1.2 var(--font-body);
+      outline: none;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+    #mobileSearchInput::placeholder {
+      color: var(--muted);
+    }
+    #mobileSearchInput::-webkit-search-cancel-button,
+    #mobileSearchInput::-webkit-search-decoration {
+      -webkit-appearance: none;
+      appearance: none;
+    }
+  </style>
+</head>
+<body>
+  <!-- LAYER 1: Edges & Dimmed Background Nodes Canvas -->
+  <canvas id="edgesCanvas" aria-label="Interaktivní mapa znalostí"></canvas>
+
   <!-- LAYER 2: Ambient Type-to-Search Overlay (Above Edges, Below Lit Nodes) -->
   <div id="searchOverlay" aria-live="polite">
     <div class="search-center-wrap">
@@ -1113,6 +1147,7 @@
 
     /* =====================================================================
        Local Semantic Search Constants (Transformers.js + Multilingual E5 Small)
+       Runs silently in background without visible indicators.
        ===================================================================== */
     const AI_LIB_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3";
     const AI_MODEL_ID = "Xenova/multilingual-e5-small";
@@ -1678,10 +1713,10 @@
     }
 
     /* =====================================================================
-       Local Semantic Search Engine (Transformers.js + Multilingual E5 Small)
+       Local Semantic Search Engine (Silent Background Execution)
        ===================================================================== */
     function updateAiUi() {
-      // Silent background mode — intentionally no visible AI indicators in the UI.
+      // Intentionally no visible indicators in the UI.
     }
 
     async function ensureAiModelLoaded() {
@@ -1691,8 +1726,6 @@
       aiState.loadingModel = true;
       aiState.errorMsg = "";
       aiState.loadPct = 0;
-      aiState.statusText = "Načítám knihovnu Transformers.js…";
-      updateAiUi();
 
       const fileProgress = new Map();
       try {
@@ -1701,8 +1734,6 @@
           mod.env.allowLocalModels = false;
           mod.env.useBrowserCache = true;
         }
-        aiState.statusText = "Stahuji model multilingual-e5-small…";
-        updateAiUi();
 
         const extractor = await mod.pipeline("feature-extraction", AI_MODEL_ID, {
           dtype: "q8",
@@ -1716,11 +1747,8 @@
               let sum = 0;
               fileProgress.forEach(v => { sum += v; });
               aiState.loadPct = sum / Math.max(1, fileProgress.size);
-              updateAiUi();
             } else if (info.status === "ready") {
               aiState.loadPct = 100;
-              aiState.statusText = "Model připraven.";
-              updateAiUi();
             }
           }
         });
@@ -1728,14 +1756,11 @@
         aiState.extractor = extractor;
         aiState.loadingModel = false;
         aiState.loadPct = 100;
-        aiState.statusText = "";
-        updateAiUi();
         return extractor;
       } catch (err) {
         aiState.loadingModel = false;
         aiState.enabled = false;
-        aiState.errorMsg = err?.message || "Nepodařilo se stáhnout model (zkontroluj připojení nebo štíty prohlížeče).";
-        updateAiUi();
+        aiState.errorMsg = err?.message || "";
         return null;
       }
     }
@@ -1761,14 +1786,12 @@
         aiState.indexing = false;
         aiState.indexDone = nodes.length;
         aiState.indexTotal = nodes.length;
-        updateAiUi();
         return;
       }
 
       aiState.indexing = true;
       aiState.indexTotal = todo.length;
       aiState.indexDone = 0;
-      updateAiUi();
 
       const batchSize = 6;
       const toPersist = [];
@@ -1777,7 +1800,6 @@
         for (let i = 0; i < todo.length; i += batchSize) {
           if (runId !== aiState.indexRunId || !aiState.enabled) {
             aiState.indexing = false;
-            updateAiUi();
             return;
           }
 
@@ -1798,9 +1820,7 @@
           }
 
           aiState.indexDone = Math.min(todo.length, i + batch.length);
-          updateAiUi();
 
-          // Flush periodically to IndexedDB & yield to UI thread
           if (toPersist.length >= 24) {
             const chunk = toPersist.splice(0, toPersist.length);
             saveVectorsToDb(chunk);
@@ -1813,12 +1833,11 @@
         }
       } catch (err) {
         if (runId === aiState.indexRunId) {
-          aiState.errorMsg = err?.message || "Chyba při indexování pojmů.";
+          aiState.errorMsg = err?.message || "";
         }
       } finally {
         if (runId === aiState.indexRunId) {
           aiState.indexing = false;
-          updateAiUi();
           if (state.searchQuery) scheduleSemanticSearch(state.searchQuery);
         }
       }
@@ -1830,9 +1849,7 @@
       if (persist) {
         try { localStorage.setItem(AI_PREF_KEY, "1"); } catch (_) {}
       }
-      updateAiUi();
 
-      // Load IndexedDB cache, optional embeddings.json and model in parallel
       const [, extractor] = await Promise.all([
         loadCachedVectorsFromDb(),
         ensureAiModelLoaded(),
@@ -1844,8 +1861,6 @@
       const isBench = String(state.sourceLabel || "").startsWith("Benchmark");
       if (!isBench || !skipAutoIndexBenchmark) {
         await indexMissingNodes({ forceAll: false });
-      } else {
-        updateAiUi();
       }
       if (state.searchQuery) scheduleSemanticSearch(state.searchQuery);
     }
@@ -1877,7 +1892,6 @@
         await saveVectorsToDb(batch);
         if (!silent) setModalStatus(`Načteno ${loaded} vektorů z ${label}.`);
       }
-      updateAiUi();
       return loaded;
     }
 
@@ -1891,7 +1905,6 @@
         aiState.queryBusy = false;
         aiState.lastSemanticQuery = "";
         aiState.lastSemanticScores = null;
-        updateAiUi();
         return;
       }
 
@@ -1900,7 +1913,6 @@
 
       const seq = ++aiState.searchSeq;
       aiState.queryBusy = true;
-      updateAiUi();
 
       aiState.debounceTimer = setTimeout(async () => {
         try {
@@ -1912,8 +1924,7 @@
           for (const n of nodes) {
             const entry = aiState.vectors.get(n.id);
             if (!entry || !entry.vec) continue;
-            const sim = dotProduct(qVec, entry.vec);
-            scores.set(n.id, sim);
+            scores.set(n.id, dotProduct(qVec, entry.vec));
           }
 
           aiState.lastSemanticQuery = normQ;
@@ -2203,7 +2214,7 @@
         else if (e && typeof e === "object") addEdge(e.source || e.from, e.target || e.to, e.why || e.label);
       });
 
-      // Scale node radii gently by degree (smaller dots for massive 1000-node maps)
+      // Scale node radii gently by degree
       const dense = nodes.length > 350;
       nodes.forEach(n => {
         if (n.isFrontier) {
@@ -2250,10 +2261,9 @@
 
       updateSearchResults({ skipSemanticSchedule: true });
       fitView(false);
-      updateAiUi();
       requestRender();
 
-      // Re-index missing nodes if AI is already loaded and this isn't a benchmark
+      // Re-index missing nodes if semantic search is already loaded
       if (aiState.enabled && aiState.extractor && !String(state.sourceLabel).startsWith("Benchmark")) {
         indexMissingNodes({ forceAll: false });
       }
@@ -2516,7 +2526,7 @@
       const isSearch = !!state.searchQuery && !state.isMobile;
       const hover = !isSearch ? state.hoveredNode : null;
       const openNode = state.openCardId ? nodeMap.get(state.openCardId) : null;
-      const activeFocus = hover || (state.cardLayerOpen ? openNode : null);
+      const activeFocus = hover || openNode;
 
       const nbrSet = new Set();
       if (activeFocus) {
@@ -2547,7 +2557,7 @@
       edgesCtx.stroke();
       edgesCtx.setLineDash([]);
 
-      // Soft ambient theme island rings & zoomed-out labels
+      // Soft ambient theme island rings
       if (!isSearch && themeCenters.length > 0) {
         for (let i = 0; i < themeCenters.length; i++) {
           const tc = themeCenters[i];
@@ -2615,7 +2625,7 @@
       edgesCtx.stroke();
       edgesCtx.setLineDash([]);
 
-      // Highlighted edges for hovered node
+      // Highlighted edges for hovered or open node
       if (activeFocus) {
         edgesCtx.lineWidth = Math.max(1.1, 1.5 / Math.max(0.35, s));
         edgesCtx.strokeStyle = hexToRgba(activeFocus.color || "#d49b66", 0.72);
@@ -2813,7 +2823,7 @@
     }
 
     /* =====================================================================
-       Hybrid Search Engine (Instant Text + Optional Local AI Semantic Merge)
+       Hybrid Search Engine (Instant Text + Silent Semantic Merge)
        ===================================================================== */
     function scoreTextMatch(n, qNorm, tokens) {
       let score = 0;
@@ -2852,7 +2862,6 @@
         mobileSearchListInner.innerHTML = "";
         mobileSearchMeta.textContent = "Nejvyšší shoda dole";
         btnMobileClearSearch.style.display = "none";
-        updateAiUi();
         requestRender();
         return;
       }
@@ -2876,18 +2885,14 @@
             node: n,
             score: tScore + sim * 180,
             textScore: tScore,
-            sim,
-            isAiHit: false,
-            aiPct: sim > 0 ? Math.round(sim * 100) : 0
+            sim
           });
         } else if (useSemantic && sim >= 0.77) {
           semanticOnly.push({
             node: n,
             score: sim * 320,
             textScore: 0,
-            sim,
-            isAiHit: true,
-            aiPct: Math.round(sim * 100)
+            sim
           });
         }
       }
@@ -2895,7 +2900,7 @@
       textMatches.sort((a, b) => b.score - a.score || a.node.title.localeCompare(b.node.title, "cs"));
       semanticOnly.sort((a, b) => b.sim - a.sim);
 
-      // Keep top 12 semantic-only discoveries merged smoothly after exact text matches
+      // Merge top semantic discoveries seamlessly alongside exact text matches
       const merged = textMatches.concat(semanticOnly.slice(0, 12));
       state.searchTotalMatches = merged.length;
       const cap = state.isMobile ? 35 : 16;
@@ -2914,7 +2919,6 @@
       if (!skipSemanticSchedule) {
         scheduleSemanticSearch(qTrim);
       }
-      updateAiUi();
       requestRender();
     }
 
@@ -3545,7 +3549,6 @@
       state.folderModalOpen = true;
       folderModalLayer.classList.add("open");
       folderModalLayer.setAttribute("aria-hidden", "false");
-      updateAiUi();
     }
 
     function closeFolderModal() {
@@ -3598,15 +3601,14 @@
       // Mouse pan, drag node, hover & click
       let pointerDown = false;
       let draggingPan = false;
-      let downX = 0, downY = 0;
       let lastX = 0, lastY = 0;
       let movedDist = 0;
 
       edgesCanvas.addEventListener("mousedown", ev => {
         if (ev.button !== 0) return;
         pointerDown = true;
-        downX = lastX = ev.clientX;
-        downY = lastY = ev.clientY;
+        lastX = ev.clientX;
+        lastY = ev.clientY;
         movedDist = 0;
         state.cameraAnimActive = false;
         state.camTarget = null;
@@ -4009,6 +4011,25 @@
       enableAiSearch({
         persist: false,
         waitForDataPromise: Promise.all([dataPromise, embPromise])
+      }).catch(() => {
+        // Keep text search working silently if model fails to initialize
       });
     }
-// ... existing code ... -->
+
+    // Safely start initialization and refresh canvas dimensions on window load
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", init);
+    } else {
+      init();
+    }
+
+    window.addEventListener("load", () => {
+      resizeCanvases();
+      if (state.searchQuery && !state.isMobile) {
+        positionSearchOvalLabels();
+      }
+    });
+  })();
+  </script>
+</body>
+</html>
