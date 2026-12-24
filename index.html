@@ -692,6 +692,61 @@
       background: var(--surface-hover);
     }
 
+    /* Temporary AI Download & Index Status Indicator */
+    #aiStatusBadge {
+      position: fixed;
+      right: 14px;
+      bottom: 14px;
+      z-index: 46;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 10px;
+      background: rgba(21, 22, 25, 0.92);
+      border: 1px solid var(--border);
+      font: 500 10.5px/1.1 var(--font-mono);
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      transition: border-color 0.16s ease, color 0.16s ease, opacity 0.16s ease;
+    }
+    #aiStatusBadge:hover {
+      border-color: var(--border-strong);
+      color: var(--ink-bright);
+    }
+    #aiStatusBadge .ai-dot {
+      width: 6px;
+      height: 6px;
+      flex: none;
+      background: var(--muted);
+    }
+    #aiStatusBadge.is-loading .ai-dot,
+    #aiStatusBadge.is-busy .ai-dot {
+      background: var(--search-hl);
+    }
+    #aiStatusBadge.is-ready .ai-dot {
+      background: var(--t-repl);
+    }
+    #aiStatusBadge.is-ready {
+      color: var(--ink);
+    }
+    #aiStatusBadge.is-error .ai-dot {
+      background: var(--conflict);
+    }
+    #aiStatusBadge.is-error {
+      border-color: var(--conflict-border);
+      color: var(--conflict);
+    }
+    body.mobile-mode #aiStatusBadge {
+      top: calc(10px + env(safe-area-inset-top, 0px));
+      right: 10px;
+      bottom: auto;
+    }
+    body.mobile-mode.search-active #aiStatusBadge,
+    body.card-open #aiStatusBadge {
+      opacity: 0;
+      pointer-events: none;
+    }
+
     #dropOverlay {
       position: fixed;
       inset: 14px;
@@ -1090,6 +1145,12 @@
     <button type="button" class="err-banner-btn" id="btnRetryAutoload">Znovu</button>
     <button type="button" class="err-banner-btn" id="btnDismissError" aria-label="Zavřít">×</button>
   </div>
+
+  <!-- LAYER 4.6: Temporary AI Download & Index Status Indicator -->
+  <button type="button" id="aiStatusBadge" title="Dočasný stav stažení a indexace AI (kliknutím skryješ nebo zkusíš znovu)">
+    <span class="ai-dot"></span>
+    <span id="aiStatusText">AI: spouštím…</span>
+  </button>
 
   <!-- LAYER 6: Hidden Folder Input, Drag-Drop Frame & Modal (Ctrl+O) -->
   <input id="folderFallbackInput" type="file" webkitdirectory directory multiple style="display:none">
@@ -1529,6 +1590,8 @@
     const loadErrorMsg = document.getElementById("loadErrorMsg");
     const btnRetryAutoload = document.getElementById("btnRetryAutoload");
     const btnDismissError = document.getElementById("btnDismissError");
+    const aiStatusBadge = document.getElementById("aiStatusBadge");
+    const aiStatusText = document.getElementById("aiStatusText");
 
     const folderFallbackInput = document.getElementById("folderFallbackInput");
     const jsonFileInput = document.getElementById("jsonFileInput");
@@ -1713,10 +1776,51 @@
     }
 
     /* =====================================================================
-       Local Semantic Search Engine (Silent Background Execution)
+       Local Semantic Search Engine (Transformers.js + Temporary Status Badge)
        ===================================================================== */
     function updateAiUi() {
-      // Intentionally no visible indicators in the UI.
+      if (!aiStatusBadge || !aiStatusText) return;
+      aiStatusBadge.classList.remove("is-loading", "is-ready", "is-error", "is-busy");
+
+      if (aiState.errorMsg) {
+        aiStatusBadge.classList.add("is-error");
+        aiStatusText.textContent = "AI: chyba stažení (klikni pro opakování)";
+        aiStatusBadge.title = aiState.errorMsg;
+        return;
+      }
+
+      if (aiState.loadingModel) {
+        aiStatusBadge.classList.add("is-loading");
+        const pct = Math.round(aiState.loadPct || 0);
+        aiStatusText.textContent = pct > 0 ? `AI: stahuji model ${pct} %` : "AI: stahuji model…";
+        return;
+      }
+
+      if (aiState.indexing) {
+        aiStatusBadge.classList.add("is-loading");
+        aiStatusText.textContent = `AI: indexuji ${aiState.indexDone}/${aiState.indexTotal}`;
+        return;
+      }
+
+      if (aiState.queryBusy) {
+        aiStatusBadge.classList.add("is-busy");
+        aiStatusText.textContent = "AI: hledám význam…";
+        return;
+      }
+
+      if (aiState.extractor) {
+        let readyCount = 0;
+        for (let i = 0; i < nodes.length; i++) {
+          if (aiState.vectors.has(nodes[i].id)) readyCount++;
+        }
+        aiStatusBadge.classList.add("is-ready");
+        aiStatusText.textContent = `AI staženo · ${readyCount}/${nodes.length}`;
+        aiStatusBadge.title = "Lokální sémantický model je stažený a připravený (kliknutím indikátor skryješ)";
+        return;
+      }
+
+      aiStatusBadge.classList.add("is-loading");
+      aiStatusText.textContent = "AI: připravuji…";
     }
 
     async function ensureAiModelLoaded() {
@@ -1726,6 +1830,7 @@
       aiState.loadingModel = true;
       aiState.errorMsg = "";
       aiState.loadPct = 0;
+      updateAiUi();
 
       const fileProgress = new Map();
       try {
@@ -1747,8 +1852,10 @@
               let sum = 0;
               fileProgress.forEach(v => { sum += v; });
               aiState.loadPct = sum / Math.max(1, fileProgress.size);
+              updateAiUi();
             } else if (info.status === "ready") {
               aiState.loadPct = 100;
+              updateAiUi();
             }
           }
         });
@@ -1756,11 +1863,13 @@
         aiState.extractor = extractor;
         aiState.loadingModel = false;
         aiState.loadPct = 100;
+        updateAiUi();
         return extractor;
       } catch (err) {
         aiState.loadingModel = false;
         aiState.enabled = false;
-        aiState.errorMsg = err?.message || "";
+        aiState.errorMsg = err?.message || "Nepodařilo se načíst model";
+        updateAiUi();
         return null;
       }
     }
@@ -1786,12 +1895,14 @@
         aiState.indexing = false;
         aiState.indexDone = nodes.length;
         aiState.indexTotal = nodes.length;
+        updateAiUi();
         return;
       }
 
       aiState.indexing = true;
       aiState.indexTotal = todo.length;
       aiState.indexDone = 0;
+      updateAiUi();
 
       const batchSize = 6;
       const toPersist = [];
@@ -1800,6 +1911,7 @@
         for (let i = 0; i < todo.length; i += batchSize) {
           if (runId !== aiState.indexRunId || !aiState.enabled) {
             aiState.indexing = false;
+            updateAiUi();
             return;
           }
 
@@ -1820,6 +1932,7 @@
           }
 
           aiState.indexDone = Math.min(todo.length, i + batch.length);
+          updateAiUi();
 
           if (toPersist.length >= 24) {
             const chunk = toPersist.splice(0, toPersist.length);
@@ -1833,11 +1946,12 @@
         }
       } catch (err) {
         if (runId === aiState.indexRunId) {
-          aiState.errorMsg = err?.message || "";
+          aiState.errorMsg = err?.message || "Chyba při indexování";
         }
       } finally {
         if (runId === aiState.indexRunId) {
           aiState.indexing = false;
+          updateAiUi();
           if (state.searchQuery) scheduleSemanticSearch(state.searchQuery);
         }
       }
@@ -1846,6 +1960,7 @@
     async function enableAiSearch({ skipAutoIndexBenchmark = true, persist = true, waitForDataPromise = null } = {}) {
       aiState.enabled = true;
       aiState.errorMsg = "";
+      updateAiUi();
       if (persist) {
         try { localStorage.setItem(AI_PREF_KEY, "1"); } catch (_) {}
       }
@@ -1861,6 +1976,8 @@
       const isBench = String(state.sourceLabel || "").startsWith("Benchmark");
       if (!isBench || !skipAutoIndexBenchmark) {
         await indexMissingNodes({ forceAll: false });
+      } else {
+        updateAiUi();
       }
       if (state.searchQuery) scheduleSemanticSearch(state.searchQuery);
     }
@@ -1890,6 +2007,7 @@
 
       if (batch.length > 0) {
         await saveVectorsToDb(batch);
+        updateAiUi();
         if (!silent) setModalStatus(`Načteno ${loaded} vektorů z ${label}.`);
       }
       return loaded;
@@ -1905,6 +2023,7 @@
         aiState.queryBusy = false;
         aiState.lastSemanticQuery = "";
         aiState.lastSemanticScores = null;
+        updateAiUi();
         return;
       }
 
@@ -1913,6 +2032,7 @@
 
       const seq = ++aiState.searchSeq;
       aiState.queryBusy = true;
+      updateAiUi();
 
       aiState.debounceTimer = setTimeout(async () => {
         try {
@@ -1930,119 +2050,164 @@
           aiState.lastSemanticQuery = normQ;
           aiState.lastSemanticScores = scores;
           aiState.queryBusy = false;
+          updateAiUi();
           updateSearchResults({ skipSemanticSchedule: true });
         } catch (_) {
           if (seq === aiState.searchSeq) {
             aiState.queryBusy = false;
+            updateAiUi();
             if (state.isMobile && state.searchQuery) renderMobileSearchResults(state.searchQuery.trim());
           }
         }
       }, 180);
     }
 
+    /**
+     * Silently attempts to fetch precomputed vectors from ./embeddings.json
+     * when running on a real HTTP/HTTPS host, storing the promise on aiState.
+     */
     function tryAutoloadEmbeddings() {
       const isRealWebHost = (location.protocol === "http:" || location.protocol === "https:") && !!location.hostname;
-      if (!isRealWebHost) return Promise.resolve();
+      if (!isRealWebHost) {
+        aiState.embeddingsPromise = Promise.resolve(0);
+        return aiState.embeddingsPromise;
+      }
+
       const dirPath = getBaseDirPath();
-      const p = (async () => {
+      const url = `${dirPath}embeddings.json?_=${Date.now()}`;
+
+      aiState.embeddingsPromise = (async () => {
         try {
-          const res = await fetch(`${dirPath}embeddings.json?_=${Date.now()}`, { cache: "no-store" });
-          if (!res.ok) return;
-          const parsed = parseJsonSafe(await res.text());
-          await applyExternalEmbeddingsObject(parsed, "embeddings.json", true);
+          const res = await fetch(url, { cache: "no-store" });
+          if (!res.ok) return 0;
+          const rawText = await res.text();
+          const parsed = parseJsonSafe(rawText);
+          return await applyExternalEmbeddingsObject(parsed, "embeddings.json", true);
         } catch (_) {
-          // Silent ignore when optional embeddings.json does not exist
+          // Missing or malformed optional embeddings.json should never block the app
+          return 0;
         }
       })();
-      aiState.embeddingsPromise = p;
-      return p;
+
+      return aiState.embeddingsPromise;
     }
 
-    /* =====================================================================
-       Dataset Normalization, Phyllotaxis Island Layout & Pre-indexing
-       ===================================================================== */
-    function buildNodeAiText(node) {
-      const parts = [node.title];
-      if (node.en) parts.push(node.en);
-      if (node.aliases && node.aliases.length) parts.push(node.aliases.join(", "));
-      if (node.themeLabel) parts.push(node.themeLabel);
-      if (node.def) parts.push(node.def);
-      if (node.why) parts.push(node.why);
-      if (node.facts && node.facts.length) parts.push(node.facts.join(". "));
-      return parts.filter(Boolean).join(". ");
+    /**
+     * Builds the plain-text passage embedded by the local semantic search model.
+     */
+    function buildNodeAiText(item) {
+      if (!item || typeof item !== "object") return "";
+      const parts = [];
+      if (item.title) parts.push(item.title);
+      if (item.en) parts.push(item.en);
+      if (Array.isArray(item.aliases) && item.aliases.length > 0) {
+        parts.push(item.aliases.join(", "));
+      }
+      if (item.themeLabel) parts.push(`Oblast: ${item.themeLabel}`);
+      if (Array.isArray(item.predmet) && item.predmet.length > 0) {
+        parts.push(item.predmet.join(", "));
+      }
+      if (item.def) parts.push(item.def);
+      if (item.why) parts.push(item.why);
+      if (Array.isArray(item.facts) && item.facts.length > 0) {
+        parts.push(item.facts.join(". "));
+      }
+      return parts.join(". ").trim();
     }
 
+    /**
+     * Normalizes an input dataset object (themes, concepts, frontier, edges),
+     * computes the compact archipelago layout, builds graph nodes/edges, and resets UI state.
+     * Returns false when the input does not contain a valid concepts array.
+     */
     function loadDataset(raw) {
-      if (!raw || typeof raw !== "object") return false;
+      if (!raw || typeof raw !== "object" || !Array.isArray(raw.concepts)) {
+        return false;
+      }
+
+      // Normalize themes into activeThemes and themeMap
       const rawThemes = Array.isArray(raw.themes) ? raw.themes : [];
-      const rawConcepts = Array.isArray(raw.concepts) ? raw.concepts : [];
-      const rawFrontier = Array.isArray(raw.frontier) ? raw.frontier : [];
-      const rawEdges = Array.isArray(raw.edges) ? raw.edges : [];
-
-      if (rawConcepts.length === 0 && rawFrontier.length === 0) return false;
-
-      // Build theme map (auto-filling missing themes referenced by concepts)
+      activeThemes = [];
       themeMap = new Map();
-      activeThemes = rawThemes.map((t, idx) => {
-        const id = String(t.id || slugify(t.label || `tema-${idx}`));
-        const item = {
+
+      rawThemes.forEach((t, idx) => {
+        if (!t || typeof t !== "object") return;
+        const label = String(t.label || t.name || t.id || `Téma ${idx + 1}`);
+        const id = String(t.id || slugify(label));
+        if (themeMap.has(id)) return;
+        const themeObj = {
           id,
-          label: String(t.label || id),
-          color: t.color || THEME_PALETTE[idx % THEME_PALETTE.length]
+          label,
+          color: String(t.color || THEME_PALETTE[activeThemes.length % THEME_PALETTE.length])
         };
-        themeMap.set(id, item);
-        return item;
+        activeThemes.push(themeObj);
+        themeMap.set(id, themeObj);
       });
 
-      const ensureTheme = themeId => {
-        const id = String(themeId || "t-ostatni");
-        if (!themeMap.has(id)) {
-          const item = {
-            id,
-            label: id.replace(/^t-/, "").replace(/-/g, " "),
+      // Normalize concepts into activeConcepts and conceptMap
+      activeConcepts = [];
+      conceptMap = new Map();
+
+      raw.concepts.forEach((c, idx) => {
+        if (!c || typeof c !== "object") return;
+        const title = String(c.title || c.name || c.id || `Pojem ${idx + 1}`);
+        const id = String(c.id || slugify(title));
+        if (conceptMap.has(id)) return;
+
+        const themeId = String(c.theme || c.tema || "t-obecne");
+        let themeObj = themeMap.get(themeId);
+        if (!themeObj) {
+          const fallbackRaw = String(c.themeLabel || c.theme || c.tema || "Obecné").replace(/^t-/, "");
+          const fallbackLabel = fallbackRaw
+            ? fallbackRaw.charAt(0).toUpperCase() + fallbackRaw.slice(1)
+            : "Obecné";
+          themeObj = {
+            id: themeId,
+            label: fallbackLabel,
             color: THEME_PALETTE[activeThemes.length % THEME_PALETTE.length]
           };
-          themeMap.set(id, item);
-          activeThemes.push(item);
+          activeThemes.push(themeObj);
+          themeMap.set(themeId, themeObj);
         }
-        return themeMap.get(id);
-      };
 
-      // Normalize concepts
-      conceptMap = new Map();
-      activeConcepts = rawConcepts.map((c, idx) => {
-        const id = String(c.id || slugify(c.title || `pojem-${idx}`));
-        const th = ensureTheme(c.theme);
-        const item = {
+        const conceptObj = {
           id,
-          title: String(c.title || id),
-          en: c.en ? String(c.en) : "",
-          aliases: Array.isArray(c.aliases) ? c.aliases.map(String) : [],
-          theme: th.id,
-          themeLabel: th.label,
-          color: c.color || th.color,
+          title,
+          en: String(c.en || ""),
+          aliases: Array.isArray(c.aliases) ? c.aliases.map(String) : (c.aliases ? [String(c.aliases)] : []),
+          theme: themeObj.id,
+          themeLabel: themeObj.label,
+          color: themeObj.color,
           predmet: Array.isArray(c.predmet) ? c.predmet.map(String) : (c.predmet ? [String(c.predmet)] : []),
           def: String(c.def || ""),
           facts: Array.isArray(c.facts) ? c.facts.map(String) : [],
+          status: String(c.status || ""),
+          conflict: c.conflict && typeof c.conflict === "object" ? c.conflict : null,
           media: c.media ? String(c.media) : "",
           image: c.image ? String(c.image) : "",
           caption: c.caption ? String(c.caption) : "",
-          chart: c.chart && Array.isArray(c.chart.data) ? c.chart : null,
-          status: c.status ? String(c.status) : "",
-          conflict: c.conflict && typeof c.conflict === "object" ? c.conflict : null,
-          source: c.source ? String(c.source) : `${raw.sourceName || "data.json"}`,
-          links: Array.isArray(c.links) ? c.links : []
+          chart: c.chart && typeof c.chart === "object" ? c.chart : null,
+          links: Array.isArray(c.links) ? c.links : [],
+          source: String(c.source || raw.sourceName || "data.json")
         };
-        conceptMap.set(id, item);
-        return item;
+
+        activeConcepts.push(conceptObj);
+        conceptMap.set(id, conceptObj);
       });
 
-      // Compute theme island anchors evenly on a circle (scaled by node count)
+      // Keep only populated themes so empty islands do not distort layout spacing
+      const usedThemeIds = new Set(activeConcepts.map(c => c.theme));
+      if (usedThemeIds.size > 0) {
+        activeThemes = activeThemes.filter(t => usedThemeIds.has(t.id));
+      }
+
+      const rawFrontier = Array.isArray(raw.frontier) ? raw.frontier : [];
+      const rawEdges = Array.isArray(raw.edges) ? raw.edges : [];
+
+      // Compute compact filled-archipelago theme anchors (connected themes pull closer, no hollow ring)
       const count = activeConcepts.length;
       const numThemes = Math.max(1, activeThemes.length);
-      const islandOrbit = numThemes === 1
-        ? 0
-        : Math.max(290, Math.min(1350, 210 + numThemes * 42 + Math.sqrt(count) * 26));
+      const goldenAngle = 2.399963229728653;
 
       coreCx = WORLD_CX;
       coreCy = WORLD_CY;
@@ -2054,35 +2219,144 @@
         themeBuckets.get(c.theme).push(c);
       });
 
-      themeCenters = [];
-      const anchorByTheme = new Map();
-      let maxExtent = 260;
-
-      activeThemes.forEach((t, ti) => {
-        const angle = (ti / numThemes) * Math.PI * 2 - Math.PI / 2;
-        const ax = coreCx + Math.cos(angle) * islandOrbit;
-        const ay = coreCy + Math.sin(angle) * islandOrbit;
-        const list = themeBuckets.get(t.id) || [];
-        const islandSpread = 44 + Math.sqrt(Math.max(1, list.length)) * 34;
-        const centerObj = { id: t.id, label: t.label, color: t.color, x: ax, y: ay, targetX: ax, targetY: ay, radius: islandSpread, count: list.length };
-        themeCenters.push(centerObj);
-        anchorByTheme.set(t.id, centerObj);
-
-        const dist = Math.hypot(ax - coreCx, ay - coreCy) + islandSpread;
-        if (dist > maxExtent) maxExtent = dist;
+      // Measure cross-theme connectivity so related fields gravitate near each other
+      const themePairWeights = new Map();
+      const addThemeWeight = (idA, idB) => {
+        const ca = conceptMap.get(String(idA || ""));
+        const cb = conceptMap.get(String(idB || ""));
+        if (!ca || !cb || ca.theme === cb.theme) return;
+        const key = ca.theme < cb.theme ? `${ca.theme}::${cb.theme}` : `${cb.theme}::${ca.theme}`;
+        themePairWeights.set(key, (themePairWeights.get(key) || 0) + 1);
+      };
+      activeConcepts.forEach(c => {
+        if (!Array.isArray(c.links)) return;
+        for (const l of c.links) {
+          const toId = Array.isArray(l) ? l[0] : (l && (l.target || l.to || l.id));
+          addThemeWeight(c.id, toId);
+        }
+      });
+      rawEdges.forEach(e => {
+        const aId = Array.isArray(e) ? e[0] : (e && (e.source || e.from));
+        const bId = Array.isArray(e) ? e[1] : (e && (e.target || e.to));
+        addThemeWeight(aId, bId);
       });
 
-      coreRadius = maxExtent + (count > 120 ? 185 : 130);
+      // Compute compact radius for each island
+      themeCenters = [];
+      const anchorByTheme = new Map();
+      let avgIslandRadius = 0;
 
-      // Build nodes with phyllotaxis spiral placement within each island
+      activeThemes.forEach(t => {
+        const list = themeBuckets.get(t.id) || [];
+        const stepR = list.length > 35 ? 18 : (list.length > 14 ? 22 : 27);
+        const islandSpread = Math.max(46, stepR * Math.sqrt(Math.max(1, list.length)) + 18);
+        avgIslandRadius += islandSpread;
+        const centerObj = {
+          id: t.id,
+          label: t.label,
+          color: t.color,
+          x: coreCx,
+          y: coreCy,
+          vx: 0,
+          vy: 0,
+          radius: islandSpread,
+          stepR,
+          count: list.length
+        };
+        themeCenters.push(centerObj);
+        anchorByTheme.set(t.id, centerObj);
+      });
+      avgIslandRadius /= numThemes;
+
+      // Initial packed placement (compact ring for <= 5 themes, filled phyllotaxis for 6+)
+      if (numThemes > 1) {
+        if (numThemes <= 5) {
+          const ringR = avgIslandRadius * 1.42 + 26;
+          themeCenters.forEach((tc, ti) => {
+            const ang = (ti / numThemes) * Math.PI * 2 - Math.PI / 2;
+            tc.x = coreCx + Math.cos(ang) * ringR;
+            tc.y = coreCy + Math.sin(ang) * ringR;
+          });
+        } else {
+          const packStep = avgIslandRadius * 1.38 + 20;
+          themeCenters.forEach((tc, ti) => {
+            const r = ti === 0 ? 0 : packStep * Math.sqrt(ti);
+            const ang = ti * goldenAngle;
+            tc.x = coreCx + Math.cos(ang) * r;
+            tc.y = coreCy + Math.sin(ang) * r;
+          });
+        }
+
+        // Deterministic relaxation: attract linked islands, enforce clean separation, stay compact
+        const islandGap = numThemes > 14 ? 38 : 46;
+        for (let iter = 0; iter < 85; iter++) {
+          for (let i = 0; i < numThemes; i++) {
+            const a = themeCenters[i];
+            // Soft pull to keep archipelago centered and compact
+            a.vx += (coreCx - a.x) * 0.028;
+            a.vy += (coreCy - a.y) * 0.028;
+
+            for (let j = i + 1; j < numThemes; j++) {
+              const b = themeCenters[j];
+              let dx = b.x - a.x;
+              let dy = b.y - a.y;
+              let d = Math.hypot(dx, dy);
+              if (d < 0.1) { dx = 1; dy = 0.5; d = 1.1; }
+
+              // Collision separation
+              const minD = a.radius + b.radius + islandGap;
+              if (d < minD) {
+                const push = ((minD - d) / d) * 0.34;
+                a.vx -= dx * push;
+                a.vy -= dy * push;
+                b.vx += dx * push;
+                b.vy += dy * push;
+              } else {
+                // Gentle attraction if themes share cross-theme links
+                const key = a.id < b.id ? `${a.id}::${b.id}` : `${b.id}::${a.id}`;
+                const w = themePairWeights.get(key) || 0;
+                if (w > 0) {
+                  const pull = Math.min(0.018, 0.0025 * Math.sqrt(w)) * (d - minD) / d;
+                  a.vx += dx * pull;
+                  a.vy += dy * pull;
+                  b.vx -= dx * pull;
+                  b.vy -= dy * pull;
+                }
+              }
+            }
+          }
+          for (let i = 0; i < numThemes; i++) {
+            const tc = themeCenters[i];
+            tc.vx *= 0.65;
+            tc.vy *= 0.65;
+            tc.x += tc.vx;
+            tc.y += tc.vy;
+          }
+        }
+
+        // Re-center archipelago cleanly on (coreCx, coreCy)
+        let sx = 0, sy = 0;
+        themeCenters.forEach(tc => { sx += tc.x; sy += tc.y; });
+        const shiftX = coreCx - sx / numThemes;
+        const shiftY = coreCy - sy / numThemes;
+        themeCenters.forEach(tc => { tc.x += shiftX; tc.y += shiftY; });
+      }
+
+      let maxExtent = 200;
+      themeCenters.forEach(tc => {
+        const dist = Math.hypot(tc.x - coreCx, tc.y - coreCy) + tc.radius;
+        if (dist > maxExtent) maxExtent = dist;
+      });
+      coreRadius = maxExtent + (count > 120 ? 74 : 58);
+
+      // Build nodes with compact phyllotaxis spiral placement within each island
       nodes = [];
       nodeMap = new Map();
-      const goldenAngle = 2.399963229728653;
 
       activeThemes.forEach(t => {
         const list = themeBuckets.get(t.id) || [];
         const anchor = anchorByTheme.get(t.id);
-        const stepR = list.length > 35 ? 25 : (list.length > 14 ? 32 : 40);
+        const stepR = anchor.stepR;
 
         list.forEach((c, idx) => {
           const rSpiral = idx === 0 ? 0 : stepR * Math.sqrt(idx);
@@ -2218,18 +2492,17 @@
       const dense = nodes.length > 350;
       nodes.forEach(n => {
         if (n.isFrontier) {
-          n.r = dense ? 5.5 : 7.5;
+          n.r = dense ? 5.5 : 7.2;
         } else {
-          const base = dense ? 4.4 : (nodes.length > 100 ? 5.4 : 6.8);
-          n.r = Math.min(dense ? 10 : 14, base + Math.sqrt(n.degree) * (dense ? 1.15 : 1.7));
+          const base = dense ? 4.4 : (nodes.length > 100 ? 5.2 : 6.8);
+          n.r = Math.min(dense ? 10 : 13.5, base + Math.sqrt(n.degree) * (dense ? 1.15 : 1.55));
         }
       });
 
-      // Position frontier nodes angularly toward their connected core neighbors
-      nodes.forEach(n => {
-        if (!n.isFrontier) return;
+      // Position frontier nodes angularly toward their connected core neighbors + evenly separate overlaps
+      const frontierList = nodes.filter(n => n.isFrontier);
+      const fAngles = frontierList.map((n, idx) => {
         const nbrs = adj.get(n.id) || [];
-        if (nbrs.length === 0) return;
         let sx = 0, sy = 0;
         nbrs.forEach(nb => {
           const m = nodeMap.get(nb.id);
@@ -2238,13 +2511,35 @@
             sy += m.anchorY - coreCy;
           }
         });
-        if (Math.hypot(sx, sy) > 1) {
-          const ang = Math.atan2(sy, sx);
-          n.x = coreCx + Math.cos(ang) * coreRadius;
-          n.y = coreCy + Math.sin(ang) * coreRadius;
-          n.anchorX = n.x;
-          n.anchorY = n.y;
+        if (Math.hypot(sx, sy) > 1) return Math.atan2(sy, sx);
+        return (idx / Math.max(1, frontierList.length)) * Math.PI * 2 - Math.PI / 2;
+      });
+
+      if (frontierList.length > 1) {
+        const minAngGap = Math.min(0.24, ((Math.PI * 2) / frontierList.length) * 0.72);
+        for (let iter = 0; iter < 18; iter++) {
+          for (let i = 0; i < fAngles.length; i++) {
+            for (let j = i + 1; j < fAngles.length; j++) {
+              let diff = fAngles[j] - fAngles[i];
+              while (diff > Math.PI) diff -= Math.PI * 2;
+              while (diff < -Math.PI) diff += Math.PI * 2;
+              if (Math.abs(diff) < minAngGap) {
+                const dir = diff === 0 ? (i % 2 === 0 ? 1 : -1) : Math.sign(diff);
+                const push = (minAngGap - Math.abs(diff)) * 0.5;
+                fAngles[i] -= dir * push;
+                fAngles[j] += dir * push;
+              }
+            }
+          }
         }
+      }
+
+      frontierList.forEach((n, idx) => {
+        const ang = fAngles[idx];
+        n.x = coreCx + Math.cos(ang) * coreRadius;
+        n.y = coreCy + Math.sin(ang) * coreRadius;
+        n.anchorX = n.x;
+        n.anchorY = n.y;
       });
 
       // Reset UI state safely
@@ -2297,7 +2592,7 @@
         bucket.push(i);
       }
 
-      const minGap = nLen > 450 ? 18 : 26;
+      const minGap = nLen > 450 ? 12 : 16;
       const energy = Math.min(1, state.physicsEnergy);
 
       // Pairwise local repulsion via neighboring 3x3 cells
@@ -2343,8 +2638,8 @@
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const d = Math.hypot(dx, dy) || 1;
-        const rest = nLen > 450 ? 48 : 66;
-        const force = (d - rest) * 0.008;
+        const rest = nLen > 450 ? 34 : 44;
+        const force = (d - rest) * 0.009;
         const fx = (dx / d) * force;
         const fy = (dy / d) * force;
         if (a !== state.draggedNode) { a.vx += fx; a.vy += fy; }
@@ -2769,17 +3064,17 @@
       }
 
       // Faint readable theme titles when zoomed out
-      if (!isSearch && s >= 0.14 && s <= 0.62 && themeCenters.length > 0) {
-        const fontSize = Math.min(28, Math.max(11, 13 / s));
+      if (!isSearch && s >= 0.14 && s <= 0.92 && themeCenters.length > 0) {
+        const fontSize = Math.min(24, Math.max(10.5, 12.5 / s));
         nodesCtx.font = `600 ${fontSize}px "Space Grotesk", sans-serif`;
         nodesCtx.textAlign = "center";
         nodesCtx.textBaseline = "middle";
-        const alpha = Math.max(0.18, Math.min(0.68, (0.66 - s) * 1.4));
+        const alpha = Math.max(0.16, Math.min(0.72, (0.96 - s) * 1.35));
         nodesCtx.fillStyle = `rgba(217, 220, 225, ${alpha})`;
         for (let i = 0; i < themeCenters.length; i++) {
           const tc = themeCenters[i];
           if (tc.x < minWX - 120 || tc.x > maxWX + 120 || tc.y < minWY - 120 || tc.y > maxWY + 120) continue;
-          nodesCtx.fillText(tc.label, tc.x, tc.y - tc.radius * 0.96 - 10 / s);
+          nodesCtx.fillText(tc.label, tc.x, tc.y - tc.radius * 0.94 - 8 / s);
         }
       }
 
@@ -2872,6 +3167,12 @@
       const tokens = qNorm.split(/\s+/).filter(Boolean);
       const useSemantic = aiState.enabled && aiState.lastSemanticQuery === qNorm && aiState.lastSemanticScores;
 
+      let maxSim = 0;
+      if (useSemantic) {
+        aiState.lastSemanticScores.forEach(v => { if (v > maxSim) maxSim = v; });
+      }
+      const semThreshold = Math.max(0.75, maxSim - 0.055);
+
       const textMatches = [];
       const semanticOnly = [];
 
@@ -2887,7 +3188,7 @@
             textScore: tScore,
             sim
           });
-        } else if (useSemantic && sim >= 0.77) {
+        } else if (useSemantic && sim >= semThreshold) {
           semanticOnly.push({
             node: n,
             score: sim * 320,
@@ -2901,7 +3202,7 @@
       semanticOnly.sort((a, b) => b.sim - a.sim);
 
       // Merge top semantic discoveries seamlessly alongside exact text matches
-      const merged = textMatches.concat(semanticOnly.slice(0, 12));
+      const merged = textMatches.concat(semanticOnly.slice(0, 8));
       state.searchTotalMatches = merged.length;
       const cap = state.isMobile ? 35 : 16;
       state.searchResults = merged.slice(0, cap);
@@ -3881,6 +4182,14 @@
         tryAutoloadExternalData();
       });
       btnDismissError.addEventListener("click", hideLoadError);
+
+      aiStatusBadge.addEventListener("click", () => {
+        if (aiState.errorMsg) {
+          enableAiSearch({ persist: false });
+        } else if (aiState.extractor && !aiState.indexing) {
+          aiStatusBadge.style.display = "none";
+        }
+      });
 
       // Data loader buttons
       btnPickJson.addEventListener("click", () => jsonFileInput.click());
