@@ -466,6 +466,785 @@
       color: var(--ink);
     }
 
+    /* =====================================================================
+       Rich Concept Card Content (Dark High-Contrast Markdown / Math / UI)
+       ===================================================================== */
+    #conceptCard.has-rich-content {
+      width: min(860px, calc(100vw - 32px));
+      max-width: 860px;
+      max-height: min(88vh, 840px);
+      max-height: min(88dvh, 840px);
+    }
+
+    /* YAML Frontmatter Badges */
+    .card-badges {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .card-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      font: 500 10.5px/1.25 var(--font-mono);
+      letter-spacing: 0.04em;
+      background: #1f222a;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 4px;
+      color: #dfe4ee;
+    }
+    .card-badge--predmet,
+    .card-badge.is-predmet {
+      background: rgba(98, 130, 163, 0.2);
+      border-color: rgba(114, 166, 219, 0.48);
+      color: #bdd9f7;
+    }
+    .card-badge--tema,
+    .card-badge.is-tema {
+      background: rgba(78, 138, 123, 0.2);
+      border-color: rgba(101, 189, 167, 0.48);
+      color: #b4e8d9;
+    }
+    .card-badge--sekundarni,
+    .card-badge--tema-sek,
+    .card-badge.is-sekundarni {
+      background: rgba(168, 127, 82, 0.18);
+      border: 1px dashed rgba(212, 165, 110, 0.52);
+      color: #ecd0ad;
+    }
+
+    /* Markdown Rich Body & 6 Heading Levels */
+    .md-body {
+      font: 400 14.5px/1.68 var(--font-body);
+      color: #e3e6ed;
+      word-break: break-word;
+    }
+    .md-body > *:first-child {
+      margin-top: 0;
+    }
+    .md-body > *:last-child {
+      margin-bottom: 0;
+    }
+    .md-body p {
+      margin: 0 0 11px;
+    }
+    .md-body ul,
+    .md-body ol {
+      margin: 0 0 12px;
+      padding-left: 22px;
+      display: grid;
+      gap: 4px;
+    }
+    .md-body li {
+      color: #dfe3eb;
+    }
+    .md-body strong,
+    .md-body b {
+      color: #f4f6fa;
+      font-weight: 600;
+    }
+    .md-body em,
+    .md-body i {
+      color: #e8ebf2;
+    }
+    .md-body mark {
+      background: rgba(212, 155, 102, 0.24);
+      color: #f8e2c4;
+      padding: 1px 4px;
+      border-radius: 3px;
+    }
+    .md-body code {
+      font-family: var(--font-mono);
+      font-size: 0.88em;
+      background: #14161c;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 3px;
+      padding: 1px 5px;
+      color: #d6c2ff;
+    }
+    .md-body pre {
+      margin: 12px 0;
+      padding: 12px 14px;
+      background: #131419;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      overflow-x: auto;
+    }
+    .md-body pre code {
+      background: transparent;
+      border: 0;
+      padding: 0;
+      color: #e3e6ed;
+      font-size: 12.5px;
+      line-height: 1.55;
+    }
+    .md-body blockquote {
+      margin: 12px 0;
+      padding: 8px 14px;
+      background: #171920;
+      border-left: 3px solid rgba(226, 184, 255, 0.45);
+      color: #cfd5e2;
+    }
+    .md-body a {
+      color: #8cc4ff;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+    .md-body a:hover {
+      color: #b7dbff;
+    }
+
+    .md-body h1,
+    .md-body h2,
+    .md-body h3,
+    .md-body h4,
+    .md-body h5,
+    .md-body h6 {
+      font-family: var(--font-display);
+      letter-spacing: -0.015em;
+      line-height: 1.28;
+      margin: 20px 0 9px;
+      font-weight: 600;
+    }
+    .md-body h1 {
+      font-size: 1.52em;
+      color: #e2b8ff;
+      padding-bottom: 6px;
+      border-bottom: 1px solid rgba(226, 184, 255, 0.28);
+    }
+    .md-body h2 {
+      font-size: 1.3em;
+      color: #8cc8ff;
+      padding-bottom: 4px;
+      border-bottom: 1px solid rgba(140, 200, 255, 0.22);
+    }
+    .md-body h3 {
+      font-size: 1.15em;
+      color: #7ee2c4;
+    }
+    .md-body h4 {
+      font-size: 1.04em;
+      color: #f2c879;
+    }
+    .md-body h5 {
+      font-size: 0.96em;
+      color: #f39cb5;
+    }
+    .md-body h6 {
+      font-size: 0.88em;
+      font-family: var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #b3bccd;
+    }
+
+    /* Dividers */
+    .md-hr,
+    .md-body hr {
+      border: 0;
+      height: 1px;
+      background: rgba(255, 255, 255, 0.14);
+      margin: 18px 0;
+    }
+    .chapter-divider {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 26px 0 18px;
+      color: #d6b6f2;
+      font: 600 10.5px/1 var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+    }
+    .chapter-divider::before,
+    .chapter-divider::after {
+      content: "";
+      flex: 1 1 auto;
+      height: 2px;
+      background: linear-gradient(90deg, rgba(226, 184, 255, 0.08), rgba(226, 184, 255, 0.48), rgba(226, 184, 255, 0.08));
+    }
+    .chapter-divider:empty::after {
+      display: none;
+    }
+    .text-divider {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 14px 0;
+      color: #9ba3b4;
+      font: 500 10px/1 var(--font-mono);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .text-divider::before,
+    .text-divider::after {
+      content: "";
+      flex: 1 1 auto;
+      border-top: 1px dashed rgba(255, 255, 255, 0.22);
+    }
+    .text-divider:empty::after {
+      display: none;
+    }
+
+    /* Callouts (8 Types + Subtle Variants 1/2/3) */
+    .md-callout {
+      --callout-accent: #9aa8c2;
+      --callout-bg: #181b22;
+      --callout-border: rgba(154, 168, 194, 0.34);
+      margin: 14px 0;
+      padding: 12px 15px;
+      background: var(--callout-bg);
+      border: 1px solid var(--callout-border);
+      border-left: 3px solid var(--callout-accent);
+      border-radius: 4px;
+      color: #e4e7ee;
+    }
+    .md-callout-title {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin: 0 0 6px;
+      font: 600 11.5px/1.25 var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--callout-accent);
+    }
+    .md-callout-body {
+      font: 400 14px/1.6 var(--font-body);
+      color: #e3e6ed;
+    }
+    .md-callout-body > *:first-child { margin-top: 0; }
+    .md-callout-body > *:last-child { margin-bottom: 0; }
+
+    .md-callout--slovnik,
+    .md-callout[data-type="slovnik"] {
+      --callout-accent: #68d6d4;
+      --callout-bg: #132123;
+      --callout-border: rgba(104, 214, 212, 0.34);
+    }
+    .md-callout--vysvetlivka,
+    .md-callout[data-type="vysvetlivka"] {
+      --callout-accent: #7cbaff;
+      --callout-bg: #141d29;
+      --callout-border: rgba(124, 186, 255, 0.34);
+    }
+    .md-callout--zakon,
+    .md-callout[data-type="zakon"] {
+      --callout-accent: #c994ff;
+      --callout-bg: #1e1729;
+      --callout-border: rgba(201, 148, 255, 0.36);
+    }
+    .md-callout--poznamka,
+    .md-callout[data-type="poznamka"] {
+      --callout-accent: #9daac4;
+      --callout-bg: #191c24;
+      --callout-border: rgba(157, 170, 196, 0.32);
+    }
+    .md-callout--funfact,
+    .md-callout[data-type="funfact"] {
+      --callout-accent: #f28ec5;
+      --callout-bg: #251721;
+      --callout-border: rgba(242, 142, 197, 0.34);
+    }
+    .md-callout--priklad,
+    .md-callout[data-type="priklad"] {
+      --callout-accent: #72d69f;
+      --callout-bg: #14221c;
+      --callout-border: rgba(114, 214, 159, 0.34);
+    }
+    .md-callout--dodatek,
+    .md-callout[data-type="dodatek"] {
+      --callout-accent: #e6ba6c;
+      --callout-bg: #231e15;
+      --callout-border: rgba(230, 186, 108, 0.35);
+    }
+    .md-callout--pozor,
+    .md-callout[data-type="pozor"] {
+      --callout-accent: #f27e72;
+      --callout-bg: #261716;
+      --callout-border: rgba(242, 126, 114, 0.4);
+    }
+
+    /* Callout Subtle Variants (1 / 2 / 3) */
+    .md-callout--v1,
+    .md-callout[data-variant="1"] {
+      border-left-width: 3px;
+    }
+    .md-callout--v2,
+    .md-callout[data-variant="2"] {
+      border-left-width: 4px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    }
+    .md-callout--v2 .md-callout-title,
+    .md-callout[data-variant="2"] .md-callout-title {
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--callout-border);
+    }
+    .md-callout--v3,
+    .md-callout[data-variant="3"] {
+      border-style: dashed;
+      border-left-style: solid;
+      border-left-width: 3px;
+      background: linear-gradient(135deg, var(--callout-bg) 0%, #15161b 100%);
+    }
+
+    /* Rounded Hatched Frames (.md-frame) with Top-Right Title (9 Colors) */
+    .md-frame {
+      --frame-accent: #a8b0be;
+      --frame-border: rgba(168, 176, 190, 0.48);
+      --frame-bg: #17191f;
+      --frame-hatch: rgba(168, 176, 190, 0.065);
+      --frame-title-bg: #1c1e26;
+      position: relative;
+      margin: 22px 0 16px;
+      padding: 18px 16px 14px;
+      border: 1.5px solid var(--frame-border);
+      border-radius: 10px;
+      background-color: var(--frame-bg);
+      background-image: repeating-linear-gradient(
+        -45deg,
+        var(--frame-hatch) 0px,
+        var(--frame-hatch) 2px,
+        transparent 2px,
+        transparent 11px
+      );
+      color: #e4e7ee;
+    }
+    .md-frame-title {
+      position: absolute;
+      top: -11px;
+      right: 14px;
+      padding: 2px 10px;
+      border-radius: 6px;
+      background: var(--frame-title-bg);
+      border: 1px solid var(--frame-border);
+      font: 600 10.5px/1.3 var(--font-mono);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--frame-accent);
+      max-width: calc(100% - 28px);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .md-frame-body > *:first-child { margin-top: 0; }
+    .md-frame-body > *:last-child { margin-bottom: 0; }
+
+    .md-frame--cervena,
+    .md-frame[data-color="cervena"] {
+      --frame-accent: #f38484;
+      --frame-border: rgba(243, 132, 132, 0.5);
+      --frame-bg: #221618;
+      --frame-hatch: rgba(243, 132, 132, 0.075);
+      --frame-title-bg: #29191b;
+    }
+    .md-frame--zelena,
+    .md-frame[data-color="zelena"] {
+      --frame-accent: #74d9a0;
+      --frame-border: rgba(116, 217, 160, 0.48);
+      --frame-bg: #14211b;
+      --frame-hatch: rgba(116, 217, 160, 0.07);
+      --frame-title-bg: #182921;
+    }
+    .md-frame--oranzova,
+    .md-frame[data-color="oranzova"] {
+      --frame-accent: #f2a863;
+      --frame-border: rgba(242, 168, 99, 0.5);
+      --frame-bg: #231b14;
+      --frame-hatch: rgba(242, 168, 99, 0.075);
+      --frame-title-bg: #2b2118;
+    }
+    .md-frame--modra,
+    .md-frame[data-color="modra"] {
+      --frame-accent: #79bcff;
+      --frame-border: rgba(121, 188, 255, 0.48);
+      --frame-bg: #141d29;
+      --frame-hatch: rgba(121, 188, 255, 0.075);
+      --frame-title-bg: #182332;
+    }
+    .md-frame--fialova,
+    .md-frame[data-color="fialova"] {
+      --frame-accent: #c894ff;
+      --frame-border: rgba(200, 148, 255, 0.5);
+      --frame-bg: #1d1728;
+      --frame-hatch: rgba(200, 148, 255, 0.075);
+      --frame-title-bg: #241c32;
+    }
+    .md-frame--tyrkysova,
+    .md-frame[data-color="tyrkysova"] {
+      --frame-accent: #62d9d6;
+      --frame-border: rgba(98, 217, 214, 0.48);
+      --frame-bg: #132123;
+      --frame-hatch: rgba(98, 217, 214, 0.07);
+      --frame-title-bg: #17292c;
+    }
+    .md-frame--zluta,
+    .md-frame[data-color="zluta"] {
+      --frame-accent: #ebd470;
+      --frame-border: rgba(235, 212, 112, 0.48);
+      --frame-bg: #222015;
+      --frame-hatch: rgba(235, 212, 112, 0.07);
+      --frame-title-bg: #2a2719;
+    }
+    .md-frame--ruzova,
+    .md-frame[data-color="ruzova"] {
+      --frame-accent: #f291c4;
+      --frame-border: rgba(242, 145, 196, 0.5);
+      --frame-bg: #241720;
+      --frame-hatch: rgba(242, 145, 196, 0.075);
+      --frame-title-bg: #2c1c27;
+    }
+    .md-frame--seda,
+    .md-frame[data-color="seda"] {
+      --frame-accent: #b4bcc9;
+      --frame-border: rgba(180, 188, 201, 0.44);
+      --frame-bg: #1a1c21;
+      --frame-hatch: rgba(180, 188, 201, 0.065);
+      --frame-title-bg: #22252b;
+    }
+
+    /* Flexbox Columns */
+    .md-columns {
+      display: flex;
+      align-items: stretch;
+      gap: 14px;
+      margin: 14px 0;
+    }
+    .md-col {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+    .md-col > *:first-child { margin-top: 0; }
+    .md-col > *:last-child { margin-bottom: 0; }
+
+    /* Dark Tables */
+    .md-table-wrap {
+      overflow-x: auto;
+      margin: 14px 0;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: #1a1a1a;
+    }
+    .md-table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #1a1a1a;
+      color: #eee;
+      font: 400 13.5px/1.48 var(--font-body);
+    }
+    .md-table thead th,
+    .md-table tr th {
+      background: #2d1f3d;
+      color: #e2b8ff;
+      font-weight: 600;
+      text-align: left;
+      padding: 9px 12px;
+      border: 1px solid rgba(226, 184, 255, 0.2);
+      white-space: nowrap;
+    }
+    .md-table tbody td {
+      background: #1a1a1a;
+      color: #eee;
+      padding: 8px 12px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      vertical-align: top;
+    }
+    .md-table tbody td:first-child,
+    .md-table tbody th:first-child {
+      background: #25202b;
+      color: #e8dff5;
+      font-weight: 500;
+    }
+    .md-table tbody tr:hover td {
+      background: #212026;
+    }
+    .md-table tbody tr:hover td:first-child,
+    .md-table tbody tr:hover th:first-child {
+      background: #2d2636;
+    }
+
+    /* Vertical Chronos Timeline */
+    .md-chronos {
+      position: relative;
+      margin: 16px 0;
+      padding-left: 24px;
+      display: grid;
+      gap: 12px;
+    }
+    .md-chronos::before {
+      content: "";
+      position: absolute;
+      left: 7px;
+      top: 6px;
+      bottom: 6px;
+      width: 2px;
+      background: linear-gradient(180deg, rgba(226, 184, 255, 0.55), rgba(140, 200, 255, 0.3));
+    }
+    .md-chronos-item {
+      position: relative;
+      padding: 10px 13px;
+      background: #171920;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-left: 2px solid var(--chronos-accent, #c894ff);
+      border-radius: 4px;
+    }
+    .md-chronos-item::before {
+      content: "";
+      position: absolute;
+      left: -23px;
+      top: 14px;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--chronos-accent, #c894ff);
+      border: 2px solid #151619;
+    }
+    .md-chronos-date {
+      font: 600 11px/1.2 var(--font-mono);
+      letter-spacing: 0.05em;
+      color: var(--chronos-accent, #d9b5ff);
+      margin-bottom: 4px;
+    }
+    .md-chronos-title {
+      font: 600 14px/1.3 var(--font-display);
+      color: #f2f4f7;
+      margin-bottom: 3px;
+    }
+    .md-chronos-desc {
+      font: 400 13.5px/1.5 var(--font-body);
+      color: #d6dbe6;
+    }
+
+    /* Math Formulas (Block & Inline) + KaTeX Dark Overrides */
+    .md-math-block {
+      margin: 14px 0;
+      padding: 12px 16px;
+      background: #14151b;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 4px;
+      overflow-x: auto;
+      text-align: center;
+      color: #f0f2f7;
+      font-family: var(--font-mono);
+    }
+    .md-math-inline {
+      display: inline-block;
+      padding: 0 2px;
+      color: #f0f2f7;
+      vertical-align: baseline;
+    }
+    .md-body .katex {
+      color: #f0f2f7;
+      font-size: 1.05em;
+    }
+    .md-body .katex-display {
+      margin: 0;
+      overflow-x: auto;
+      overflow-y: hidden;
+    }
+
+    /* Dashed Image Placeholder */
+    .md-img-placeholder {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      margin: 14px 0;
+      padding: 20px 16px;
+      background: #16181f;
+      border: 1.5px dashed rgba(255, 255, 255, 0.28);
+      border-radius: 6px;
+      color: #a6adbc;
+      font: 500 12px/1.45 var(--font-mono);
+      text-align: center;
+    }
+
+    /* Inline Figures & Images */
+    .md-figure {
+      margin: 14px 0;
+      padding: 10px;
+      background: #15171d;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 6px;
+      text-align: center;
+    }
+    .md-img {
+      display: block;
+      max-width: 100%;
+      height: auto;
+      margin: 0 auto;
+      border-radius: 4px;
+    }
+    .md-img-inline {
+      display: inline-block;
+      max-width: 100%;
+      max-height: 260px;
+      height: auto;
+      vertical-align: middle;
+      border-radius: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .md-figcaption {
+      margin-top: 8px;
+      font: 400 11.5px/1.4 var(--font-body);
+      color: #9ba3b4;
+    }
+
+    /* Inline & Multi Charts */
+    .md-chart-wrap {
+      margin: 14px 0;
+      padding: 12px 14px;
+      background: #15171d;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 6px;
+    }
+    .md-chart-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+      padding-bottom: 7px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+      font: 600 11px/1.25 var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #d8c2f0;
+    }
+    .md-chart-type-tag {
+      font-weight: 500;
+      color: #8f98aa;
+      font-size: 10px;
+    }
+    .md-chart-wrap svg {
+      width: 100%;
+      height: auto;
+      max-height: 260px;
+      display: block;
+    }
+    .md-chart-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      font: 400 11.5px/1.3 var(--font-mono);
+      color: #cfd5e2;
+    }
+    .md-chart-legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .md-chart-swatch {
+      width: 9px;
+      height: 9px;
+      border-radius: 2px;
+      flex: none;
+    }
+
+    /* Code Blocks, Lists, Tasks, Strikethrough & Wikilinks */
+    .md-code-block {
+      position: relative;
+      margin: 12px 0;
+      border-radius: 4px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: #131419;
+    }
+    .md-code-lang {
+      padding: 4px 12px;
+      background: #1b1d25;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+      font: 500 10px/1.2 var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: #9ba3b4;
+    }
+    .md-body .md-code-block pre {
+      margin: 0;
+      border: 0;
+      background: transparent;
+    }
+    .md-body ol {
+      list-style-type: decimal;
+    }
+    .md-body ol ol {
+      list-style-type: lower-alpha;
+      margin-top: 4px;
+      margin-bottom: 4px;
+    }
+    .md-body ul ul {
+      margin-top: 4px;
+      margin-bottom: 4px;
+    }
+    .md-body li > p {
+      margin: 0;
+    }
+    .md-body li::marker {
+      color: #b79ce0;
+      font-weight: 600;
+    }
+    .md-body li.md-task-item {
+      list-style: none;
+      margin-left: -18px;
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .md-task-box {
+      width: 14px;
+      height: 14px;
+      margin-top: 4px;
+      flex: none;
+      accent-color: #c894ff;
+      pointer-events: none;
+    }
+    .md-task-item.is-done > .md-task-text {
+      color: #8f96a6;
+      text-decoration: line-through;
+    }
+    .md-body del {
+      color: #99a0b0;
+      text-decoration: line-through;
+    }
+    .md-wikilink {
+      display: inline;
+      padding: 0 3px;
+      margin: 0;
+      border: 0;
+      border-bottom: 1px dashed rgba(200, 148, 255, 0.58);
+      background: rgba(200, 148, 255, 0.1);
+      color: #dfc2ff;
+      font: inherit;
+      cursor: pointer;
+      border-radius: 2px;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+    .md-wikilink:hover {
+      background: rgba(200, 148, 255, 0.22);
+      border-bottom-color: #e6ccff;
+    }
+    .md-wikilink.is-missing {
+      cursor: default;
+      color: #b8becb;
+      background: rgba(255, 255, 255, 0.05);
+      border-bottom-color: rgba(255, 255, 255, 0.25);
+    }
+
+    @media (max-width: 680px) {
+      #conceptCard.has-rich-content {
+        width: calc(100vw - 16px);
+      }
+      .md-columns {
+        flex-direction: column;
+        gap: 10px;
+      }
+    }
+
     /* Conflict panel */
     .conflict-box {
       background: var(--conflict-bg);
@@ -1105,6 +1884,8 @@
       appearance: none;
     }
   </style>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css" crossorigin="anonymous">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js" crossorigin="anonymous" onload="window.__onKatexReady && window.__onKatexReady()"></script>
 </head>
 <body>
   <!-- LAYER 1: Edges & Dimmed Non-Matching Dots -->
@@ -1184,79 +1965,79 @@
 
   <div id="folderModalLayer" aria-hidden="true">
     <div id="folderModalBackdrop"></div>
-    <section id="folderModal" role="dialog" aria-modal="true" aria-label="Externí zdroj dat">
-      <div class="card-meta-bar">
-        <div class="meta-theme-cell">
-          <span class="meta-theme-sq" style="background: var(--search-brown)"></span>
-          <span class="meta-theme-name" id="folderSourceName">Externí JSON · nepřipojeno</span>
-        </div>
-        <div class="meta-right-group">
-          <button type="button" class="meta-action-btn" id="btnCloseFolderModal" title="Zavřít (Esc)">×</button>
-        </div>
-      </div>
-      <div class="modal-body">
-        <p class="modal-desc">
-          Mapa po spuštění automaticky hledá externí soubor <code>./data.json</code> (případně parametr <code>?data=soubor.json</code>). Kdykoli můžeš soubor <b>.json</b> nebo složku <b>.md</b> přetáhnout přímo na plátno.
-        </p>
-        <div class="modal-actions">
-          <button type="button" class="art-btn primary" id="btnPickJson">Načíst .json soubor</button>
-          <button type="button" class="art-btn" id="btnPickFolder">Vybrat složku (.md/.json)</button>
-          <button type="button" class="art-btn" id="btnReloadFolder" style="display:none">Znovu načíst</button>
-          <button type="button" class="art-btn" id="btnBenchmark1000">Test 1 000 pojmů</button>
-          <button type="button" class="art-btn" id="btnResetDemo">Základní ukázka</button>
-        </div>
-
-        <pre class="modal-code">{
-  "sourceName": "Moje znalosti",
-  "themes": [{ "id": "t-bio", "label": "Biologie", "color": "#4e8a7b" }],
-  "concepts": [{
-    "id": "dna", "title": "DNA", "theme": "t-bio",
-    "def": "Nositel genetické informace.",
-    "image": "img/dna.png",
-    "chart": { "type": "bar", "title": "Páry bází", "data": [{ "label": "A-T", "value": 2 }, { "label": "G-C", "value": 3 }] },
-    "links": [["rna", "přepis do RNA"]]
-  }],
-  "frontier": [{ "id": "f-evo", "title": "Evo-devo", "why": "Navazující oblast." }],
-  "edges": [["dna", "f-evo", "evoluční souvislost"]]
-}</pre>
-        <div class="modal-status" id="folderModalStatus"></div>
-      </div>
-    </section>
-  </div>
-
-  <script>
-  (() => {
-    "use strict";
-
-    /* =====================================================================
-       Local Semantic Search Constants (Transformers.js + Multilingual E5 Small)
-       ===================================================================== */
-    const AI_LIB_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3";
-    const AI_MODEL_ID = "Xenova/multilingual-e5-small";
-    const AI_DB_NAME = "muj-mozek-vectors-v2";
-    const AI_STORE_NAME = "vectors";
-
-    /* =====================================================================
-       Default Muted Dark-Harmonizing Theme Palette (16 Distinct Tones)
-       ===================================================================== */
-    const THEME_PALETTE = [
-      "#6282a3", "#4e8a7b", "#a87f52", "#a16070", "#7a8c58",
-      "#846e9e", "#9e6d56", "#4f7d8c", "#6a8569", "#8c7d56",
-      "#6e7fa8", "#588c70", "#a67063", "#7d6b91", "#5c8594",
-      "#96825c"
-    ];
-
-    /* =====================================================================
-       LEAN FALLBACK SAMPLE (Used only if no external data.json exists)
-       ===================================================================== */
-    const DEMO_THEMES = [
-      { id: "t-info", label: "Genetická informace a DNA", color: "#6282a3" },
-      { id: "t-repl", label: "Replikace DNA",             color: "#4e8a7b" },
-      { id: "t-trx",  label: "Exprese a přepis",          color: "#a87f52" }
-    ];
+    const MD_FENCE = "`".repeat(3);
 
     const DEMO_CONCEPTS = [
-      { id: "double-helix", title: "Dvoušroubovice (B-DNA)", en: "double helix", aliases: ["B-DNA"], theme: "t-info", predmet: ["biologie", "chemie"], def: "Pravotočivá šroubovice se dvěma antiparalelními vlákny; báze jsou uvnitř, cukr-fosfátová kostra vně.", facts: ["1 otáčka = 3,4 nm = 10 bp", "Vzdálenost sousedních bází = 0,34 nm"], media: "dvousroubovice-dna.excalidraw", source: "Ukázka · nahraj vlastní data.json" },
+      {
+        id: "double-helix",
+        title: "Dvoušroubovice (B-DNA)",
+        en: "double helix",
+        aliases: ["B-DNA"],
+        theme: "t-info",
+        predmet: ["biologie", "chemie"],
+        tema: "Molekulární struktura",
+        tema_sek: "Kvantitativní biologie",
+        def: "Pravotočivá šroubovice se dvěma antiparalelními vlákny; báze jsou uvnitř, cukr-fosfátová kostra vně.",
+        body: [
+          "## Geometrie a formátování",
+          "Toto je **ukázková bohatá karta**, kde můžeš rovnou ověřit *kurzívu*, ==zvýraznění==, ~~přeškrtnutí~~, `inline kód`, mocninu x^2^, index H~2~O i interní odkaz [[Komplementarita bází]].",
+          "",
+          "### Hlavní kroky skládání",
+          "1. Antiparalelní orientace řetězců **5'→3'** a **3'→5'**",
+          "2. Párování bází uvnitř šroubovice:",
+          "   - **A = T** (dvě vodíkové vazby)",
+          "   - **G ≡ C** (tři vodíkové vazby)",
+          "3. Hydrofobní stacking sousedních párů bází",
+          "- [x] Ověřený model B-DNA (1953)",
+          "- [ ] Přidat vlastní data v `data.json`",
+          "",
+          "### Vzorce (LaTeX / KaTeX)",
+          "Inline vztah pro délku šroubovice $L = 0{,}34\\,\\text{nm} \\cdot N$ a blokový zápis Chargaffova pravidla:",
+          "$$\\frac{[A] + [G]}{[T] + [C]} = 1, \\qquad T_m \\approx 4(G+C) + 2(A+T)\\,^\\circ\\mathrm{C}$$",
+          "",
+          "> [!zakon|2] Chargaffovo pravidlo",
+          "> V každé dvouvláknové DNA platí $[A] = [T]$ a $[G] = [C]$.",
+          "",
+          "=== Časová osa objevů ===",
+          MD_FENCE + "chronos",
+          "- [1869] #modra Friedrich Miescher | Izolace nukleinu z buněčných jader bílých krvinek.",
+          "- [1950] #tyrkysova Erwin Chargaff | Objev rovnosti podílů A=T a G=C napříč druhy.",
+          "- [1952] #fialova Rosalind Franklin | Rentgenový snímek „Fotografie 51“ dokazující šroubovici.",
+          "- [1953] #zelena Watson & Crick | Publikace dvoušroubovicového modelu B-DNA v časopise Nature.",
+          MD_FENCE,
+          "",
+          "### Srovnávací tabulka forem DNA",
+          "| Forma | Směr vinutí | Párů bází / otáčku | Průměr |",
+          "| :--- | :---: | :---: | ---: |",
+          "| B-DNA | pravotočivá | 10,5 bp | 2,0 nm |",
+          "| A-DNA | pravotočivá | 11 bp | 2,3 nm |",
+          "| Z-DNA | levotočivá | 12 bp | 1,8 nm |",
+          "",
+          ":::columns",
+          MD_FENCE + "chart",
+          "{",
+          '  "type": "pie",',
+          '  "title": "Ukázkové zastoupení bází",',
+          '  "unit": "%",',
+          '  "data": [',
+          '    { "label": "A", "value": 28, "color": "modra" },',
+          '    { "label": "T", "value": 28, "color": "tyrkysova" },',
+          '    { "label": "G", "value": 22, "color": "fialova" },',
+          '    { "label": "C", "value": 22, "color": "ruzova" }',
+          "  ]",
+          "}",
+          MD_FENCE,
+          "|||",
+          ":::frame modra Obrázek / Placeholder",
+          "![Rentgenová difrakce B-DNA](fotografie-51.png)",
+          "Pokud soubor obrázku ještě není nahraný ve složce, zobrazí se čárkovaný placeholder.",
+          ":::",
+          ":::"
+        ].join("\n"),
+        facts: ["1 otáčka = 3,4 nm = 10 bp", "Vzdálenost sousedních bází = 0,34 nm"],
+        media: "dvousroubovice-dna.excalidraw",
+        source: "Ukázka · nahraj vlastní data.json"
+      },
       { id: "complementarity", title: "Komplementarita bází", en: "base complementarity", theme: "t-info", predmet: ["biologie", "chemie"], def: "Specifické párování purinové báze (A, G) s pyrimidinovou (T, C; v RNA A s U).", chart: { type: "bar", title: "Počet vodíkových vazeb", unit: "vazby", data: [{ label: "A–T", value: 2 }, { label: "G–C", value: 3 }] }, source: "Ukázka · nahraj vlastní data.json" },
       { id: "polarity", title: "Polarita 5' a 3'", en: "strand polarity", theme: "t-info", predmet: ["biologie"], def: "Polynukleotidový řetězec má odlišný 5' a 3' konec. Všechny polymerázy prodlužují řetězec výhradně ve směru 5'→3'.", source: "Ukázka · nahraj vlastní data.json" },
       { id: "replication", title: "Replikace DNA", en: "DNA replication", theme: "t-repl", predmet: ["biologie"], def: "Semikonzervativní kopírování DNA před buněčným dělením; každé původní vlákno slouží jako templát.", media: "replikacni-vidlice.excalidraw", source: "Ukázka · nahraj vlastní data.json" },
@@ -2165,6 +2946,10 @@
           : (c.predmet ? [String(c.predmet)] : []);
         const aliases = Array.isArray(c.aliases) ? c.aliases.map(String) : [];
         const facts = Array.isArray(c.facts) ? c.facts.map(String) : [];
+        const rawBody = String(c.body || c.content || c.markdown || c.md || "");
+        const rawDef = String(c.def || c.definition || "");
+        const temaLabel = c.tema ? String(c.tema) : "";
+        const temaSek = c.tema_sek || c.sekundarni_tema || c.secondary_theme || "";
 
         const node = {
           id,
@@ -2174,12 +2959,17 @@
           theme: themeId,
           color: th.color,
           predmet,
-          def: String(c.def || c.definition || ""),
+          tema: temaLabel,
+          temaSek: Array.isArray(temaSek) ? temaSek.map(String) : (temaSek ? [String(temaSek)] : []),
+          def: rawDef,
+          body: rawBody,
           facts,
           media: c.media ? String(c.media) : "",
           image: c.image ? String(c.image) : "",
+          images: Array.isArray(c.images) ? c.images : null,
           caption: c.caption ? String(c.caption) : "",
           chart: c.chart || null,
+          charts: Array.isArray(c.charts) ? c.charts : null,
           source: String(c.source || raw.sourceName || "data.json"),
           status: c.status ? String(c.status) : "",
           conflict: c.conflict || null,
@@ -2199,8 +2989,8 @@
           crossSubjectThemes: [],
           _searchTitle: normalize(c.title || id),
           _searchAlt: normalize([c.en || "", ...aliases].join(" ")),
-          _searchBody: normalize([c.def || c.definition || "", ...facts].join(" ")),
-          _searchMeta: normalize([th.label, ...predmet].join(" "))
+          _searchBody: normalize([stripMarkdownForSearch(rawDef), stripMarkdownForSearch(rawBody), ...facts].join(" ")),
+          _searchMeta: normalize([th.label, temaLabel, ...predmet].join(" "))
         };
 
         conceptMap.set(id, node);
@@ -4216,24 +5006,327 @@
     }
 
     /* =====================================================================
-       Concept Definition Card & Inline Chart / Media Rendering
+       Concept Definition Card, Rich Markdown / KaTeX / Chronos / Chart Engine
        ===================================================================== */
+    const RICH_COLORS = {
+      cervena: "#f38484",
+      zelena: "#74d9a0",
+      oranzova: "#f2a863",
+      modra: "#79bcff",
+      fialova: "#c894ff",
+      tyrkysova: "#62d9d6",
+      zluta: "#ebd470",
+      ruzova: "#f291c4",
+      seda: "#b4bcc9"
+    };
+
+    const CHART_FALLBACK_PALETTE = [
+      "#79bcff", "#74d9a0", "#c894ff", "#f2a863",
+      "#62d9d6", "#f291c4", "#ebd470", "#f38484", "#b4bcc9"
+    ];
+
+    const CALLOUT_DEFAULTS = {
+      slovnik: "Slovník / Definice",
+      vysvetlivka: "Vysvětlivka",
+      zakon: "Zákon / Pravidlo",
+      poznamka: "Poznámka",
+      funfact: "Zajímavost",
+      priklad: "Příklad",
+      dodatek: "Dodatek",
+      pozor: "Pozor"
+    };
+
+    const CALLOUT_ALIASES = {
+      slovnik: "slovnik", definice: "slovnik", def: "slovnik", definition: "slovnik", glossary: "slovnik",
+      vysvetlivka: "vysvetlivka", vysvetleni: "vysvetlivka", explain: "vysvetlivka", info: "vysvetlivka",
+      zakon: "zakon", pravidlo: "zakon", veta: "zakon", law: "zakon", theorem: "zakon",
+      poznamka: "poznamka", pozn: "poznamka", note: "poznamka", memo: "poznamka",
+      funfact: "funfact", zajimavost: "funfact", fact: "funfact", trivia: "funfact",
+      priklad: "priklad", ukazka: "priklad", example: "priklad", tip: "priklad", ex: "priklad",
+      dodatek: "dodatek", doplnek: "dodatek", extra: "dodatek", add: "dodatek",
+      pozor: "pozor", varovani: "pozor", warning: "pozor", warn: "pozor", caution: "pozor", danger: "pozor", chyba: "pozor"
+    };
+
+    function resolveRichColor(token, fallback = "#c894ff") {
+      const raw = String(token || "").trim();
+      if (!raw) return fallback;
+      if (/^#[0-9a-fA-F]{3,8}$/.test(raw)) return raw;
+      const key = normalize(raw).replace(/[^a-z]/g, "");
+      return RICH_COLORS[key] || fallback;
+    }
+
+    function stripMarkdownForSearch(raw) {
+      if (!raw) return "";
+      let s = String(raw);
+      s = s.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, " ");
+      s = s.replace(/:::[a-zA-Z0-9_-]*[^\n]*/g, " ");
+      s = s.replace(/```[^\n]*\n?/g, " ");
+      s = s.replace(/~~~[^\n]*\n?/g, " ");
+      s = s.replace(/\$\$/g, " ");
+      s = s.replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g, "$1 $2");
+      s = s.replace(/\[\[([^\]]+)\]\]/g, "$1");
+      s = s.replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1");
+      s = s.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+      s = s.replace(/[#*_`~=>|[\]{}()]/g, " ");
+      return s.replace(/\s+/g, " ").trim();
+    }
+
+    function resolveMediaSrc(rawSrc) {
+      const s = String(rawSrc || "").trim();
+      if (!s) return "";
+      if (customImages.has(s)) return customImages.get(s);
+      try {
+        const decoded = decodeURIComponent(s);
+        if (customImages.has(decoded)) return customImages.get(decoded);
+        const baseDec = decoded.split("/").pop();
+        if (baseDec && customImages.has(baseDec)) return customImages.get(baseDec);
+      } catch (_) {}
+      const base = s.split("/").pop();
+      if (base && customImages.has(base)) return customImages.get(base);
+      return sanitizeUrl(s);
+    }
+
+    /* Handler chyby načtení obrázku — vymění nefunkční <img> za čárkovaný placeholder */
+    function mdImgFallback(imgEl) {
+      if (!imgEl || !imgEl.parentNode || (imgEl.dataset && imgEl.dataset.fallbackDone === "1")) return;
+      if (imgEl.dataset) imgEl.dataset.fallbackDone = "1";
+      const label = imgEl.getAttribute("data-fallback-label") || imgEl.getAttribute("alt") || "Obrázek nebyl nalezen";
+      const box = document.createElement("div");
+      box.className = "md-img-placeholder";
+      const icon = document.createElement("div");
+      icon.textContent = "▧ OBRÁZEK";
+      icon.style.opacity = "0.75";
+      icon.style.fontSize = "10.5px";
+      icon.style.letterSpacing = "0.08em";
+      const txt = document.createElement("div");
+      txt.textContent = label;
+      box.appendChild(icon);
+      box.appendChild(txt);
+      imgEl.replaceWith(box);
+    }
+    if (typeof window !== "undefined") {
+      try {
+        window.__mdImgFallback = mdImgFallback;
+      } catch (_) {}
+    }
+
+    /* KaTeX rendering + automatická hydratace po asynchronním načtení knihovny */
+    function renderMathHtml(tex, displayMode) {
+      const cleanTex = String(tex || "").trim();
+      const cls = displayMode ? "md-math-block" : "md-math-inline";
+      if (!cleanTex) return "";
+      if (window.katex && typeof window.katex.renderToString === "function") {
+        try {
+          const rendered = window.katex.renderToString(cleanTex, {
+            displayMode: Boolean(displayMode),
+            throwOnError: false,
+            strict: "ignore",
+            trust: false
+          });
+          return displayMode
+            ? `<div class="${cls}">${rendered}</div>`
+            : `<span class="${cls}">${rendered}</span>`;
+        } catch (_) {
+          // Pokračuje záložním zobrazením zdrojového zápisu
+        }
+      }
+      const tag = displayMode ? "div" : "span";
+      return `<${tag} class="${cls}" data-katex-pending="1" data-display="${displayMode ? "1" : "0"}" data-tex="${esc(cleanTex)}">${esc(cleanTex)}</${tag}>`;
+    }
+
+    function hydratePendingKatex(rootEl = conceptCard) {
+      if (!rootEl || !window.katex || typeof window.katex.render !== "function") return;
+      const nodesList = rootEl.querySelectorAll('[data-katex-pending="1"]');
+      nodesList.forEach(el => {
+        const tex = el.getAttribute("data-tex") || "";
+        const displayMode = el.getAttribute("data-display") === "1";
+        try {
+          window.katex.render(tex, el, {
+            displayMode,
+            throwOnError: false,
+            strict: "ignore",
+            trust: false
+          });
+          el.removeAttribute("data-katex-pending");
+        } catch (_) {}
+      });
+    }
+
+    window.__onKatexReady = function() {
+      hydratePendingKatex(document.getElementById("conceptCard"));
+    };
+
+    function extractYamlFrontmatter(raw) {
+      const txt = String(raw || "");
+      const m = txt.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+      if (!m) return { meta: null, body: txt };
+      const lines = m[1].split(/\r?\n/);
+      const meta = {};
+      let activeKey = null;
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("#")) continue;
+
+        const listMatch = line.match(/^\s+-\s+(.*)$/);
+        if (listMatch && activeKey) {
+          if (!Array.isArray(meta[activeKey])) meta[activeKey] = meta[activeKey] ? [meta[activeKey]] : [];
+          meta[activeKey].push(listMatch[1].trim().replace(/^["']|["']$/g, ""));
+          continue;
+        }
+
+        const kvMatch = line.match(/^([A-Za-z0-9_á-žÁ-Ž-]+)\s*:\s*(.*)$/);
+        if (kvMatch) {
+          const key = normalize(kvMatch[1]).replace(/-/g, "_");
+          let val = kvMatch[2].trim();
+          activeKey = key;
+          if (!val) {
+            meta[key] = [];
+          } else if (val.startsWith("[") && val.endsWith("]")) {
+            meta[key] = val.slice(1, -1)
+              .split(",")
+              .map(x => x.trim().replace(/^["']|["']$/g, ""))
+              .filter(Boolean);
+          } else {
+            meta[key] = val.replace(/^["']|["']$/g, "");
+          }
+        }
+      }
+      return { meta, body: txt.slice(m[0].length) };
+    }
+
+    function renderRichImageHtml(rawSrc, alt, caption, widthPx, isBlock) {
+      const srcStr = String(rawSrc || "").trim();
+      const label = caption || alt || srcStr || "Obrázek";
+      const resolved = resolveMediaSrc(srcStr);
+
+      if (!resolved) {
+        return `<div class="md-img-placeholder"><div>▧ OBRÁZEK</div><div>${esc(label)}</div></div>`;
+      }
+
+      const styleAttr = widthPx && Number.isFinite(widthPx) && widthPx > 0
+        ? ` style="max-width:${Math.min(1200, Math.round(widthPx))}px;width:100%"`
+        : "";
+      const imgTag = `<img class="${isBlock ? "md-img" : "md-img-inline"}" src="${esc(resolved)}" alt="${esc(alt || label)}" data-md-img="1" data-fallback-label="${esc(label)}" loading="lazy"${styleAttr}>`;
+
+      if (!isBlock) return imgTag;
+      const capHtml = caption ? `<figcaption class="md-figcaption">${esc(caption)}</figcaption>` : "";
+      return `<figure class="md-figure">${imgTag}${capHtml}</figure>`;
+    }
+
+    function parseWikiImageSpec(inner) {
+      const parts = String(inner || "").split("|").map(p => p.trim());
+      const src = parts[0] || "";
+      let widthPx = null;
+      let caption = "";
+      for (let i = 1; i < parts.length; i++) {
+        const p = parts[i];
+        if (/^\d+(?:px)?$/i.test(p)) {
+          widthPx = parseInt(p, 10);
+        } else if (p) {
+          caption = caption ? `${caption} · ${p}` : p;
+        }
+      }
+      return { src, widthPx, caption };
+    }
+
+    /* Rozšířený SVG generátor grafů: bar, hbar, line, area, pie, donut */
     function renderChartSvg(chart, accentColor) {
       if (!chart || !Array.isArray(chart.data) || chart.data.length === 0) return "";
       const items = chart.data
-        .map(d => ({ label: String(d.label || ""), value: Number(d.value) }))
+        .map((d, i) => ({
+          label: String(d.label || ""),
+          value: Number(d.value),
+          color: d.color
+            ? resolveRichColor(d.color, CHART_FALLBACK_PALETTE[i % CHART_FALLBACK_PALETTE.length])
+            : null
+        }))
         .filter(d => Number.isFinite(d.value));
       if (items.length === 0) return "";
 
-      const w = 340;
-      const h = 152;
-      const padL = 34;
-      const padR = 14;
-      const padT = 18;
-      const padB = 30;
+      const baseColor = resolveRichColor(accentColor, "#c894ff");
+      const unit = chart.unit ? ` ${chart.unit}` : "";
+      const type = String(chart.type || "bar").toLowerCase();
+
+      // Koláčový / prstencový graf (pie / donut)
+      if (type === "pie" || type === "donut") {
+        const posItems = items.filter(d => d.value > 0);
+        const total = posItems.reduce((acc, d) => acc + d.value, 0);
+        if (total <= 0) {
+          return `<div class="md-img-placeholder">Graf neobsahuje kladné hodnoty.</div>`;
+        }
+        const size = 210;
+        const cx = 105;
+        const cy = 105;
+        const r = 82;
+        const innerR = type === "donut" ? 48 : 0;
+        let angle = -Math.PI / 2;
+        let body = "";
+
+        posItems.forEach((d, idx) => {
+          const sliceColor = d.color || CHART_FALLBACK_PALETTE[idx % CHART_FALLBACK_PALETTE.length];
+          const frac = d.value / total;
+          if (frac >= 0.999) {
+            body += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${esc(sliceColor)}" stroke="#15171d" stroke-width="2"/>`;
+          } else {
+            const sweep = frac * Math.PI * 2;
+            const endA = angle + sweep;
+            const x1 = cx + Math.cos(angle) * r;
+            const y1 = cy + Math.sin(angle) * r;
+            const x2 = cx + Math.cos(endA) * r;
+            const y2 = cy + Math.sin(endA) * r;
+            const large = sweep > Math.PI ? 1 : 0;
+            const pathD = `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
+            body += `<path d="${pathD}" fill="${esc(sliceColor)}" stroke="#15171d" stroke-width="2"/>`;
+            angle = endA;
+          }
+        });
+
+        if (innerR > 0) {
+          body += `<circle cx="${cx}" cy="${cy}" r="${innerR}" fill="#15171d" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>`;
+          body += `<text x="${cx}" y="${cy + 4}" font-family="JetBrains Mono" font-size="11" font-weight="600" fill="#e8ebf2" text-anchor="middle">${esc(String(Math.round(total * 100) / 100))}${esc(unit)}</text>`;
+        }
+
+        return `<svg viewBox="0 0 ${size} ${size}" style="max-width:210px;margin:0 auto" role="img" aria-label="${esc(chart.title || "Graf")}">${body}</svg>`;
+      }
+
+      // Vodorovný sloupcový graf (hbar)
+      if (type === "hbar") {
+        const w = 420;
+        const rowH = 30;
+        const padT = 10;
+        const padB = 10;
+        const padL = 112;
+        const padR = 58;
+        const h = padT + padB + items.length * rowH;
+        const maxVal = Math.max(0.0001, ...items.map(d => Math.abs(d.value)));
+        const plotW = w - padL - padR;
+
+        let body = "";
+        items.forEach((d, i) => {
+          const y = padT + i * rowH;
+          const barW = Math.max(3, (Math.abs(d.value) / maxVal) * plotW);
+          const col = d.color || baseColor;
+          body += `
+            <text x="${padL - 10}" y="${y + 18}" font-family="JetBrains Mono" font-size="10" fill="#d9dce1" text-anchor="end">${esc(d.label.slice(0, 18))}</text>
+            <rect x="${padL}" y="${y + 7}" width="${plotW}" height="14" rx="2" fill="rgba(255,255,255,0.06)"/>
+            <rect x="${padL}" y="${y + 7}" width="${barW.toFixed(1)}" height="14" rx="2" fill="${esc(col)}" fill-opacity="0.88"/>
+            <text x="${(padL + barW + 7).toFixed(1)}" y="${y + 18}" font-family="JetBrains Mono" font-size="9.5" fill="#e8ebf2">${esc(String(d.value))}${esc(unit)}</text>
+          `;
+        });
+        return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(chart.title || "Graf")}">${body}</svg>`;
+      }
+
+      // Svislý sloupcový / čárový / plošný graf (bar | line | area)
+      const w = 360;
+      const h = 166;
+      const padL = 36;
+      const padR = 16;
+      const padT = 20;
+      const padB = 32;
       const plotW = w - padL - padR;
       const plotH = h - padT - padB;
-      const unit = chart.unit ? ` ${chart.unit}` : "";
 
       const vals = items.map(d => d.value);
       const minV = Math.min(0, ...vals);
@@ -4243,11 +5336,13 @@
       const zeroY = toY(0);
 
       let body = `
-        <line x1="${padL}" y1="${zeroY.toFixed(1)}" x2="${w - padR}" y2="${zeroY.toFixed(1)}" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>
-        <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${h - padB}" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+        <line x1="${padL}" y1="${padT}" x2="${w - padR}" y2="${padT}" stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-dasharray="3 3"/>
+        <line x1="${padL}" y1="${(padT + plotH * 0.5).toFixed(1)}" x2="${w - padR}" y2="${(padT + plotH * 0.5).toFixed(1)}" stroke="rgba(255,255,255,0.05)" stroke-width="1" stroke-dasharray="3 3"/>
+        <line x1="${padL}" y1="${zeroY.toFixed(1)}" x2="${w - padR}" y2="${zeroY.toFixed(1)}" stroke="rgba(255,255,255,0.24)" stroke-width="1"/>
+        <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${h - padB}" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
       `;
 
-      if (chart.type === "line") {
+      if (type === "line" || type === "area") {
         const stepX = items.length > 1 ? plotW / (items.length - 1) : 0;
         const pts = items.map((d, i) => ({
           x: padL + (items.length > 1 ? i * stepX : plotW * 0.5),
@@ -4255,28 +5350,34 @@
           d
         }));
         const poly = pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
-        body += `<polyline fill="none" stroke="${esc(accentColor)}" stroke-width="2" points="${poly}"/>`;
+        if (type === "area" && pts.length > 1) {
+          const areaPts = `${pts[0].x.toFixed(1)},${zeroY.toFixed(1)} ${poly} ${pts[pts.length - 1].x.toFixed(1)},${zeroY.toFixed(1)}`;
+          body += `<polygon fill="${esc(baseColor)}" fill-opacity="0.18" points="${areaPts}"/>`;
+        }
+        body += `<polyline fill="none" stroke="${esc(baseColor)}" stroke-width="2.2" points="${poly}"/>`;
         pts.forEach(p => {
-          const valY = p.y - 7 < 10 ? p.y + 13 : p.y - 7;
+          const valY = p.y - 8 < 11 ? p.y + 14 : p.y - 8;
+          const ptCol = p.d.color || baseColor;
           body += `
-            <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.2" fill="${esc(accentColor)}" stroke="#151619" stroke-width="1.2"/>
-            <text x="${p.x.toFixed(1)}" y="${valY.toFixed(1)}" font-family="JetBrains Mono" font-size="8.5" fill="#d9dce1" text-anchor="middle">${esc(String(p.d.value))}</text>
-            <text x="${p.x.toFixed(1)}" y="${h - 10}" font-family="JetBrains Mono" font-size="8.5" fill="#8a8f99" text-anchor="middle">${esc(p.d.label)}</text>
+            <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.6" fill="${esc(ptCol)}" stroke="#15171d" stroke-width="1.3"/>
+            <text x="${p.x.toFixed(1)}" y="${valY.toFixed(1)}" font-family="JetBrains Mono" font-size="8.5" fill="#e8ebf2" text-anchor="middle">${esc(String(p.d.value))}</text>
+            <text x="${p.x.toFixed(1)}" y="${h - 10}" font-family="JetBrains Mono" font-size="8.5" fill="#9ba3b4" text-anchor="middle">${esc(p.d.label)}</text>
           `;
         });
       } else {
         const slotW = plotW / items.length;
-        const barW = Math.max(12, Math.min(46, slotW * 0.58));
+        const barW = Math.max(12, Math.min(48, slotW * 0.6));
         items.forEach((d, i) => {
           const cx = padL + slotW * (i + 0.5);
           const yVal = toY(d.value);
           const rectY = Math.min(yVal, zeroY);
           const rectH = Math.max(2, Math.abs(zeroY - yVal));
           const lblY = d.value >= 0 ? Math.max(11, rectY - 5) : Math.min(h - padB + 11, rectY + rectH + 10);
+          const col = d.color || baseColor;
           body += `
-            <rect x="${(cx - barW * 0.5).toFixed(1)}" y="${rectY.toFixed(1)}" width="${barW.toFixed(1)}" height="${rectH.toFixed(1)}" fill="${esc(accentColor)}" fill-opacity="0.82"/>
-            <text x="${cx.toFixed(1)}" y="${lblY.toFixed(1)}" font-family="JetBrains Mono" font-size="8.5" fill="#d9dce1" text-anchor="middle">${esc(String(d.value))}${esc(unit)}</text>
-            <text x="${cx.toFixed(1)}" y="${h - 10}" font-family="JetBrains Mono" font-size="8.5" fill="#8a8f99" text-anchor="middle">${esc(d.label)}</text>
+            <rect x="${(cx - barW * 0.5).toFixed(1)}" y="${rectY.toFixed(1)}" width="${barW.toFixed(1)}" height="${rectH.toFixed(1)}" rx="2" fill="${esc(col)}" fill-opacity="0.86"/>
+            <text x="${cx.toFixed(1)}" y="${lblY.toFixed(1)}" font-family="JetBrains Mono" font-size="8.5" fill="#e8ebf2" text-anchor="middle">${esc(String(d.value))}${esc(unit)}</text>
+            <text x="${cx.toFixed(1)}" y="${h - 10}" font-family="JetBrains Mono" font-size="8.5" fill="#9ba3b4" text-anchor="middle">${esc(d.label)}</text>
           `;
         });
       }
@@ -4284,9 +5385,902 @@
       return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(chart.title || "Graf")}">${body}</svg>`;
     }
 
+    function renderRichChartCard(chart, accentColor) {
+      if (!chart || !Array.isArray(chart.data) || chart.data.length === 0) return "";
+      const type = String(chart.type || "bar").toLowerCase();
+      const svg = renderChartSvg(chart, accentColor);
+      if (!svg) return "";
+
+      const typeNames = {
+        bar: "SLOUPCE", hbar: "VODOROVNÝ", line: "LINIE",
+        area: "PLOCHA", pie: "KOLÁČ", donut: "PRSTENEC"
+      };
+      let legendHtml = "";
+      if (type === "pie" || type === "donut" || chart.data.some(d => d && d.color)) {
+        const total = chart.data.reduce((s, d) => s + (Number(d.value) > 0 ? Number(d.value) : 0), 0);
+        const unit = chart.unit ? ` ${chart.unit}` : "";
+        const itemsHtml = chart.data.map((d, i) => {
+          const val = Number(d.value);
+          if (!Number.isFinite(val)) return "";
+          const col = d.color
+            ? resolveRichColor(d.color, CHART_FALLBACK_PALETTE[i % CHART_FALLBACK_PALETTE.length])
+            : CHART_FALLBACK_PALETTE[i % CHART_FALLBACK_PALETTE.length];
+          const pct = (type === "pie" || type === "donut") && total > 0
+            ? ` (${Math.round((val / total) * 100)} %)`
+            : "";
+          return `<span class="md-chart-legend-item"><span class="md-chart-swatch" style="background:${esc(col)}"></span>${esc(String(d.label || ""))}: ${esc(String(val))}${esc(unit)}${pct}</span>`;
+        }).join("");
+        if (itemsHtml) legendHtml = `<div class="md-chart-legend">${itemsHtml}</div>`;
+      }
+
+      return `
+        <div class="md-chart-wrap">
+          <div class="md-chart-head">
+            <span>${esc(chart.title || "Graf")}</span>
+            <span class="md-chart-type-tag">${typeNames[type] || "GRAF"}</span>
+          </div>
+          ${svg}
+          ${legendHtml}
+        </div>
+      `;
+    }
+
+    function parseChartBlock(raw, accentColor) {
+      const txt = String(raw || "").trim();
+      if (!txt) return "";
+      let chart = null;
+
+      if (txt.startsWith("{")) {
+        try {
+          chart = parseJsonSafe(txt);
+        } catch (err) {
+          return `<div class="md-img-placeholder">Chyba v JSON zápisu grafu: ${esc(err.message)}</div>`;
+        }
+      } else {
+        // Jednoduchý zápis řádek po řádku: "type: pie", "title: ...", "Položka: 42 | modra"
+        chart = { type: "bar", title: "Graf", unit: "", data: [] };
+        const lines = txt.split(/\r?\n/);
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line || line.startsWith("#")) continue;
+          const m = line.match(/^([^:|]+)\s*[:=]\s*(.+)$/);
+          if (!m) continue;
+          const key = m[1].trim();
+          const keyNorm = normalize(key);
+          const rhs = m[2].trim();
+          if (keyNorm === "type" || keyNorm === "typ") {
+            chart.type = normalize(rhs);
+          } else if (keyNorm === "title" || keyNorm === "nazev" || keyNorm === "titulek") {
+            chart.title = rhs;
+          } else if (keyNorm === "unit" || keyNorm === "jednotka") {
+            chart.unit = rhs;
+          } else {
+            const parts = rhs.split("|").map(p => p.trim());
+            const num = parseFloat(parts[0].replace(",", "."));
+            if (Number.isFinite(num)) {
+              chart.data.push({ label: key, value: num, color: parts[1] || undefined });
+            }
+          }
+        }
+      }
+
+      if (!chart || !Array.isArray(chart.data) || chart.data.length === 0) {
+        return `<div class="md-img-placeholder">Graf neobsahuje žádná platná data.</div>`;
+      }
+      return renderRichChartCard(chart, accentColor);
+    }
+
+    function parseChronosBlock(raw, ctx) {
+      const txt = String(raw || "").trim();
+      if (!txt) return "";
+      let items = [];
+
+      if (txt.startsWith("[")) {
+        try {
+          const arr = parseJsonSafe(txt);
+          if (Array.isArray(arr)) {
+            items = arr.map(it => ({
+              date: String(it.date || it.datum || it.year || ""),
+              title: String(it.title || it.nazev || ""),
+              desc: String(it.desc || it.popis || it.description || ""),
+              color: it.color || it.barva || ""
+            }));
+          }
+        } catch (err) {
+          return `<div class="md-img-placeholder">Chyba v JSON časové ose: ${esc(err.message)}</div>`;
+        }
+      } else {
+        const lines = txt.split(/\r?\n/);
+        for (const rawLine of lines) {
+          let line = rawLine.trim();
+          if (!line || line.startsWith("//")) continue;
+          line = line.replace(/^[-*]\s+/, "");
+
+          let date = "";
+          let title = "";
+          let desc = "";
+          let color = "";
+
+          // Formát: [1953] #modra Titulek | Popis
+          const bracketMatch = line.match(/^\[([^\]]+)\]\s*(.*)$/);
+          if (bracketMatch) {
+            date = bracketMatch[1].trim();
+            let rest = bracketMatch[2].trim();
+            const colorMatch = rest.match(/^#([A-Za-z0-9á-žÁ-Ž]+)\s+(.*)$/);
+            if (colorMatch) {
+              color = colorMatch[1];
+              rest = colorMatch[2].trim();
+            }
+            const segs = rest.split("|").map(s => s.trim());
+            title = segs[0] || "";
+            desc = segs.slice(1).join(" · ");
+          } else if (line.includes("->")) {
+            const segs = line.split("->").map(s => s.trim());
+            date = segs[0] || "";
+            title = segs[1] || "";
+            desc = segs[2] || "";
+            color = segs[3] || "";
+          } else if (line.includes("|")) {
+            const segs = line.split("|").map(s => s.trim());
+            date = segs[0] || "";
+            title = segs[1] || "";
+            desc = segs[2] || "";
+            color = segs[3] || "";
+          } else {
+            const colonMatch = line.match(/^([^:]+):\s*(.+)$/);
+            if (colonMatch) {
+              date = colonMatch[1].trim();
+              const parts = colonMatch[2].split(/\s+[—–]\s+/);
+              title = (parts[0] || "").trim();
+              desc = parts.slice(1).join(" — ").trim();
+            } else {
+              title = line;
+            }
+          }
+
+          if (date || title || desc) {
+            items.push({ date, title, desc, color });
+          }
+        }
+      }
+
+      if (items.length === 0) return "";
+      const rows = items.map(it => {
+        const accent = resolveRichColor(it.color, "#c894ff");
+        return `
+          <div class="md-chronos-item" style="--chronos-accent:${esc(accent)}">
+            ${it.date ? `<div class="md-chronos-date">${parseMdInline(it.date, ctx)}</div>` : ""}
+            ${it.title ? `<div class="md-chronos-title">${parseMdInline(it.title, ctx)}</div>` : ""}
+            ${it.desc ? `<div class="md-chronos-desc">${parseMdInline(it.desc, ctx)}</div>` : ""}
+          </div>
+        `;
+      }).join("");
+      return `<div class="md-chronos">${rows}</div>`;
+    }
+
+    function hasRichMarkdownSyntax(raw) {
+      if (!raw) return false;
+      const s = String(raw);
+      return (
+        /^---\r?\n[\s\S]*?\r?\n---/.test(s) ||
+        /(^|\n)\s{0,3}#{1,6}\s+/.test(s) ||
+        /(^|\n)\s*(```|~~~|:::)/.test(s) ||
+        /(^|\n)\s*(={3,}|-{3,}|\*{3,})\s*(\n|$)/.test(s) ||
+        /(^|\n)\s*>\s*/.test(s) ||
+        /(^|\n)\s*([-*+]|\d+\.)\s+/.test(s) ||
+        /(^|\n)\s*\|.*\|/.test(s) ||
+        /\$\$|\\\[|\\\(|\$[^\s$][^$]*\$/.test(s) ||
+        /!\[\[|!\[[^\]]*\]\(|\[\[/.test(s) ||
+        /\*\*[^*]+\*\*|~~[^~]+~~|==[^=]+==|`[^`]+`|\[[^\]]+\]\([^)]+\)/.test(s)
+      );
+    }
+
+    function makeMdToken(ctx, html) {
+      const idx = ctx.tokens.length;
+      ctx.tokens.push(html);
+      return `\uE000MD${idx}\uE001`;
+    }
+
+    function restoreMdTokens(str, ctx) {
+      let out = String(str || "");
+      for (let pass = 0; pass < 6; pass++) {
+        const next = out.replace(/\uE000MD(\d+)\uE001/g, (_, idx) => ctx.tokens[Number(idx)] ?? "");
+        if (next === out) break;
+        out = next;
+      }
+      return out;
+    }
+
+    function splitMdTableRow(line) {
+      let s = String(line || "").trim();
+      if (s.startsWith("|")) s = s.slice(1);
+      if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
+
+      const cells = [];
+      let cur = "";
+      let inCode = false;
+      let inMath = false;
+
+      for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        if (ch === "\\" && i + 1 < s.length && s[i + 1] === "|") {
+          cur += "|";
+          i++;
+          continue;
+        }
+        if (ch === "`") inCode = !inCode;
+        else if (ch === "$" && !inCode) inMath = !inMath;
+
+        if (ch === "|" && !inCode && !inMath) {
+          cells.push(cur.trim());
+          cur = "";
+        } else {
+          cur += ch;
+        }
+      }
+      cells.push(cur.trim());
+      return cells;
+    }
+
+    function parseMdTable(lines, startIdx, ctx) {
+      const headLine = lines[startIdx];
+      const sepLine = lines[startIdx + 1];
+      if (!headLine || !sepLine || !headLine.includes("|")) return null;
+      if (!/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(sepLine)) return null;
+
+      const headers = splitMdTableRow(headLine);
+      const sepCells = splitMdTableRow(sepLine);
+      const aligns = sepCells.map(c => {
+        const t = c.trim();
+        if (t.startsWith(":") && t.endsWith(":")) return "center";
+        if (t.endsWith(":")) return "right";
+        return "left";
+      });
+
+      let i = startIdx + 2;
+      const bodyRows = [];
+      while (i < lines.length && lines[i].trim() !== "" && lines[i].includes("|")) {
+        if (/^\s*(```|~~~|:::)/.test(lines[i])) break;
+        bodyRows.push(splitMdTableRow(lines[i]));
+        i++;
+      }
+
+      const thHtml = headers.map((h, ci) =>
+        `<th style="text-align:${aligns[ci] || "left"}">${parseMdInline(h, ctx)}</th>`
+      ).join("");
+      const trHtml = bodyRows.map(row => {
+        const tds = headers.map((_, ci) =>
+          `<td style="text-align:${aligns[ci] || "left"}">${parseMdInline(row[ci] ?? "", ctx)}</td>`
+        ).join("");
+        return `<tr>${tds}</tr>`;
+      }).join("");
+
+      return {
+        endIdx: i,
+        html: `<div class="md-table-wrap"><table class="md-table"><thead><tr>${thHtml}</tr></thead><tbody>${trHtml}</tbody></table></div>`
+      };
+    }
+
+    function parseMdList(lines, startIdx, ctx) {
+      const listLineRe = /^([ \t]*)([-*+]|\d+\.)\s+(.*)$/;
+      const firstMatch = lines[startIdx].match(listLineRe);
+      if (!firstMatch) return null;
+
+      const getIndent = ws => ws.replace(/\t/g, "  ").length;
+      const baseIndent = getIndent(firstMatch[1]);
+      const baseOrdered = /\d+\./.test(firstMatch[2]);
+      const startNum = baseOrdered ? parseInt(firstMatch[2], 10) : 1;
+
+      const items = [];
+      let i = startIdx;
+
+      while (i < lines.length) {
+        const line = lines[i];
+        if (!line.trim()) break;
+        const m = line.match(listLineRe);
+        if (!m) break;
+        const ind = getIndent(m[1]);
+        if (ind < baseIndent) break;
+
+        if (ind === baseIndent) {
+          const isOrd = /\d+\./.test(m[2]);
+          if (isOrd !== baseOrdered) break;
+          items.push({ text: m[3], subLines: [] });
+          i++;
+        } else {
+          if (items.length === 0) break;
+          items[items.length - 1].subLines.push(line);
+          i++;
+        }
+      }
+
+      const tag = baseOrdered ? "ol" : "ul";
+      const startAttr = baseOrdered && startNum !== 1 ? ` start="${startNum}"` : "";
+      const liHtml = items.map(it => {
+        let content = it.text;
+        let isTask = false;
+        let taskDone = false;
+        const taskMatch = content.match(/^\[([ xX])\]\s+(.*)$/);
+        if (taskMatch && !baseOrdered) {
+          isTask = true;
+          taskDone = taskMatch[1].toLowerCase() === "x";
+          content = taskMatch[2];
+        }
+
+        let subHtml = "";
+        if (it.subLines.length > 0) {
+          const subRes = parseMdList(it.subLines, 0, ctx);
+          if (subRes) subHtml = subRes.html;
+          else subHtml = `<div class="md-list-sub">${parseMdBlocks(it.subLines.map(l => l.trim()), ctx)}</div>`;
+        }
+
+        if (isTask) {
+          return `<li class="md-task-item${taskDone ? " is-done" : ""}"><input class="md-task-box" type="checkbox" disabled${taskDone ? " checked" : ""}><div class="md-task-text">${parseMdInline(content, ctx)}${subHtml}</div></li>`;
+        }
+        return `<li>${parseMdInline(content, ctx)}${subHtml}</li>`;
+      }).join("");
+
+      return { endIdx: i, html: `<${tag}${startAttr}>${liHtml}</${tag}>` };
+    }
+
+    function parseMdInline(rawText, ctx) {
+      let s = String(rawText || "");
+      if (!s) return "";
+
+      // 1. Ruční bezpečný scanner pro escape sekvence, inline kód a inline LaTeX ($...$ i \(...\))
+      let scanned = "";
+      for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        // Escape sekvence (\*, \_, \$, \|, ...)
+        if (ch === "\\" && i + 1 < s.length) {
+          const nxt = s[i + 1];
+          if (nxt === "(") {
+            const closeIdx = s.indexOf("\\)", i + 2);
+            if (closeIdx !== -1) {
+              scanned += makeMdToken(ctx, renderMathHtml(s.slice(i + 2, closeIdx), false));
+              i = closeIdx + 1;
+              continue;
+            }
+          }
+          if ("\\`*_~$=|[](){}".includes(nxt)) {
+            scanned += makeMdToken(ctx, esc(nxt));
+            i++;
+            continue;
+          }
+        }
+        // Inline kód (`...`)
+        if (ch === "`") {
+          const closeIdx = s.indexOf("`", i + 1);
+          if (closeIdx !== -1) {
+            scanned += makeMdToken(ctx, `<code>${esc(s.slice(i + 1, closeIdx))}</code>`);
+            i = closeIdx;
+            continue;
+          }
+        }
+        // Inline LaTeX ($...$) — bez kolize s cenami ($5) a mezerami na okraji
+        if (ch === "$" && s[i + 1] && !/\s/.test(s[i + 1]) && s[i + 1] !== "$") {
+          let closeIdx = -1;
+          for (let j = i + 1; j < s.length; j++) {
+            if (s[j] === "$" && s[j - 1] !== "\\") {
+              if (!/\s/.test(s[j - 1]) && !(s[j + 1] && /\d/.test(s[j + 1]))) {
+                closeIdx = j;
+                break;
+              }
+            }
+          }
+          if (closeIdx !== -1) {
+            scanned += makeMdToken(ctx, renderMathHtml(s.slice(i + 1, closeIdx), false));
+            i = closeIdx;
+            continue;
+          }
+        }
+        scanned += ch;
+      }
+      s = scanned;
+
+      // 2. Wiki-obrázky ![[soubor.png|popisek]] a standardní obrázky ![alt](url "title")
+      s = s.replace(/!\[\[([^\]]+)\]\]/g, (_, inner) => {
+        const spec = parseWikiImageSpec(inner);
+        return makeMdToken(ctx, renderRichImageHtml(spec.src, spec.caption || spec.src, spec.caption, spec.widthPx, false));
+      });
+      s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g, (_, alt, url, title) =>
+        makeMdToken(ctx, renderRichImageHtml(url, alt, title || alt, null, false))
+      );
+
+      // 3. Obsidian wikilinky [[Pojem|Alias]] s proklikem do existující karty
+      s = s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, targetRaw, aliasRaw) => {
+        const target = targetRaw.trim();
+        const label = (aliasRaw || target).trim();
+        let found = nodeMap.get(target) || null;
+        if (!found) {
+          const targetNorm = normalize(target);
+          for (const n of nodes) {
+            if (n._searchTitle === targetNorm) { found = n; break; }
+            if (Array.isArray(n.aliases) && n.aliases.some(a => normalize(a) === targetNorm)) {
+              found = n;
+              break;
+            }
+          }
+        }
+        if (found) {
+          return makeMdToken(ctx, `<button type="button" class="md-wikilink" data-node-id="${esc(found.id)}">${esc(label)}</button>`);
+        }
+        return makeMdToken(ctx, `<span class="md-wikilink is-missing" title="Pojem zatím není v mapě">${esc(label)}</span>`);
+      });
+
+      // 4. Standardní Markdown odkazy [text](url)
+      s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, text, url) => {
+        const safe = sanitizeUrl(url);
+        if (!safe) return esc(text);
+        return makeMdToken(ctx, `<a href="${esc(safe)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`);
+      });
+
+      // 5. Povolení bezpečných jednoduchých inline HTML značek (<u>, <sup>, <sub>, <mark>, <br>)
+      s = s.replace(/<br\s*\/?>/gi, () => makeMdToken(ctx, "<br>"));
+      s = s.replace(/<\/?(u|sup|sub|mark|b|i|strong|em|del)>/gi, m => makeMdToken(ctx, m.toLowerCase()));
+
+      // 6. Bezpečné escapování zbývajícího HTML
+      s = esc(s);
+
+      // 7. Inline formátování
+      s = s.replace(/\*\*\*([\s\S]+?)\*\*\*/g, "<strong><em>$1</em></strong>");
+      s = s.replace(/\*\*([\s\S]+?)\*\*/g, "<strong>$1</strong>");
+      s = s.replace(/(^|[^\w])__([^\s_][\s\S]*?[^\s_]|[^\s_])__(?=[^\w]|$)/g, "$1<strong>$2</strong>");
+      s = s.replace(/\*([^\s*](?:[\s\S]*?[^\s*])?)\*/g, "<em>$1</em>");
+      s = s.replace(/(^|[^\w])_([^\s_](?:[\s\S]*?[^\s_])?)_(?=[^\w]|$)/g, "$1<em>$2</em>");
+      s = s.replace(/~~([\s\S]+?)~~/g, "<del>$1</del>");
+      s = s.replace(/==([\s\S]+?)==/g, "<mark>$1</mark>");
+      s = s.replace(/\^([^\s^]+)\^/g, "<sup>$1</sup>");
+      s = s.replace(/~([^\s~]+)~/g, "<sub>$1</sub>");
+
+      return restoreMdTokens(s, ctx);
+    }
+
+    function parseMdBlocks(lines, ctx) {
+      const out = [];
+      let i = 0;
+
+      while (i < lines.length) {
+        const line = lines[i];
+        const trimmed = line.trim();
+
+        if (!trimmed) {
+          i++;
+          continue;
+        }
+
+        // Chráněný blokový token (kód, math-block, chronos, chart)
+        if (/^\uE000MD\d+\uE001$/.test(trimmed)) {
+          out.push(trimmed);
+          i++;
+          continue;
+        }
+
+        // Kontejnery ::: (columns, frame, callout, chronos, chart)
+        const boxOpen = trimmed.match(/^:::\s*([a-zA-Zá-žÁ-Ž-]+)(?:\s+(.*))?$/);
+        if (boxOpen && boxOpen[1] !== "") {
+          const kind = normalize(boxOpen[1]);
+          const args = (boxOpen[2] || "").trim();
+          let depth = 1;
+          let j = i + 1;
+          const inner = [];
+          while (j < lines.length) {
+            const jt = lines[j].trim();
+            if (/^:::\s*[a-zA-Zá-žÁ-Ž-]+/.test(jt) && !/^:::col\b/i.test(jt)) depth++;
+            else if (jt === ":::") {
+              depth--;
+              if (depth === 0) break;
+            }
+            inner.push(lines[j]);
+            j++;
+          }
+          i = j < lines.length ? j + 1 : j;
+          ctx.hasBlockRich = true;
+
+          if (kind === "columns" || kind === "sloupce") {
+            const cols = [[]];
+            for (const il of inner) {
+              const it = il.trim();
+              if (it === "|||" || /^:::col\b/i.test(it)) cols.push([]);
+              else cols[cols.length - 1].push(il);
+            }
+            const colHtml = cols
+              .filter(c => c.some(l => l.trim() !== ""))
+              .map(c => `<div class="md-col">${parseMdBlocks(c, ctx)}</div>`)
+              .join("");
+            out.push(`<div class="md-columns">${colHtml}</div>`);
+            continue;
+          }
+
+          if (kind === "frame" || kind === "ramecek") {
+            const parts = args.split(/\s+/);
+            let colorKey = "seda";
+            let title = args;
+            if (parts[0] && RICH_COLORS[normalize(parts[0])]) {
+              colorKey = normalize(parts[0]);
+              title = parts.slice(1).join(" ").trim();
+            }
+            const titleHtml = title ? `<div class="md-frame-title">${parseMdInline(title, ctx)}</div>` : "";
+            out.push(`<div class="md-frame md-frame--${colorKey}" data-color="${colorKey}">${titleHtml}<div class="md-frame-body">${parseMdBlocks(inner, ctx)}</div></div>`);
+            continue;
+          }
+
+          if (kind === "callout") {
+            const parts = args.split(/\s+/);
+            const rawType = normalize((parts[0] || "poznamka").split("|")[0]);
+            const typeKey = CALLOUT_ALIASES[rawType] || "poznamka";
+            const varPart = (parts[0] || "").split("|")[1] || (/^[123]$/.test(parts[1] || "") ? parts[1] : "");
+            const titleStart = (/^[123]$/.test(parts[1] || "")) ? 2 : 1;
+            const title = parts.slice(titleStart).join(" ").trim() || CALLOUT_DEFAULTS[typeKey];
+            const varCls = varPart ? ` md-callout--v${varPart}` : "";
+            const varAttr = varPart ? ` data-variant="${varPart}"` : "";
+            out.push(`<div class="md-callout md-callout--${typeKey}${varCls}" data-type="${typeKey}"${varAttr}><div class="md-callout-title">${parseMdInline(title, ctx)}</div><div class="md-callout-body">${parseMdBlocks(inner, ctx)}</div></div>`);
+            continue;
+          }
+
+          if (kind === "chronos" || kind === "timeline" || kind === "osa" || kind === "casova-osa") {
+            out.push(parseChronosBlock(inner.join("\n"), ctx));
+            continue;
+          }
+
+          if (kind === "chart" || kind === "graf") {
+            out.push(parseChartBlock(inner.join("\n"), ctx.accentColor));
+            continue;
+          }
+
+          out.push(`<div class="md-callout md-callout--poznamka" data-type="poznamka"><div class="md-callout-body">${parseMdBlocks(inner, ctx)}</div></div>`);
+          continue;
+        }
+
+        // Nadpisy H1–H6
+        const hMatch = trimmed.match(/^(#{1,6})\s+(.+?)(?:\s+#+)?$/);
+        if (hMatch) {
+          const lvl = hMatch[1].length;
+          ctx.hasBlockRich = true;
+          out.push(`<h${lvl}>${parseMdInline(hMatch[2], ctx)}</h${lvl}>`);
+          i++;
+          continue;
+        }
+
+        // Oddělovače (.chapter-divider, .text-divider, .md-hr)
+        const chapMatch = trimmed.match(/^={3,}\s*(.*?)\s*={0,}$/);
+        if (chapMatch) {
+          ctx.hasBlockRich = true;
+          const label = chapMatch[1].replace(/=+$/, "").trim();
+          out.push(`<div class="chapter-divider">${label ? parseMdInline(label, ctx) : ""}</div>`);
+          i++;
+          continue;
+        }
+        const txtDivMatch = trimmed.match(/^(?:---+\s+(.+?)\s+---+|~{3,}\s*(.+?)\s*~{0,})$/);
+        if (txtDivMatch) {
+          const label = (txtDivMatch[1] || txtDivMatch[2] || "").replace(/~+$/, "").trim();
+          out.push(`<div class="text-divider">${parseMdInline(label, ctx)}</div>`);
+          i++;
+          continue;
+        }
+        if (/^([-*_])(?:\s*\1){2,}\s*$/.test(trimmed)) {
+          out.push('<hr class="md-hr">');
+          i++;
+          continue;
+        }
+
+        // Samostatný blok obrázku (![alt](url "title") nebo ![[soubor.png|šířka|popisek]])
+        const wikiImgLine = trimmed.match(/^!\[\[([^\]]+)\]\]$/);
+        if (wikiImgLine) {
+          const spec = parseWikiImageSpec(wikiImgLine[1]);
+          ctx.hasBlockRich = true;
+          out.push(renderRichImageHtml(spec.src, spec.caption || spec.src, spec.caption, spec.widthPx, true));
+          i++;
+          continue;
+        }
+        const mdImgLine = trimmed.match(/^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)$/);
+        if (mdImgLine) {
+          ctx.hasBlockRich = true;
+          out.push(renderRichImageHtml(mdImgLine[2], mdImgLine[1], mdImgLine[3] || mdImgLine[1], null, true));
+          i++;
+          continue;
+        }
+
+        // GFM Tabulka
+        const tbl = parseMdTable(lines, i, ctx);
+        if (tbl) {
+          ctx.hasBlockRich = true;
+          out.push(tbl.html);
+          i = tbl.endIdx;
+          continue;
+        }
+
+        // Citace & Obsidian callout (> [!typ|varianta] Titulek)
+        if (/^\s*>/.test(line)) {
+          const qLines = [];
+          while (i < lines.length && /^\s*>/.test(lines[i])) {
+            qLines.push(lines[i].replace(/^\s*>\s?/, ""));
+            i++;
+          }
+          const calloutMatch = qLines[0].trim().match(/^\[!([a-zA-Zá-žÁ-Ž]+)(?:\|([123]))?(?:\s+([123]))?\](?:\s+(.*))?$/);
+          if (calloutMatch) {
+            ctx.hasBlockRich = true;
+            const typeKey = CALLOUT_ALIASES[normalize(calloutMatch[1])] || "poznamka";
+            const variant = calloutMatch[2] || calloutMatch[3] || "";
+            const title = (calloutMatch[4] || "").trim() || CALLOUT_DEFAULTS[typeKey];
+            const varCls = variant ? ` md-callout--v${variant}` : "";
+            const varAttr = variant ? ` data-variant="${variant}"` : "";
+            const bodyLines = qLines.slice(1);
+            out.push(`<div class="md-callout md-callout--${typeKey}${varCls}" data-type="${typeKey}"${varAttr}><div class="md-callout-title">${parseMdInline(title, ctx)}</div><div class="md-callout-body">${parseMdBlocks(bodyLines, ctx)}</div></div>`);
+          } else {
+            out.push(`<blockquote>${parseMdBlocks(qLines, ctx)}</blockquote>`);
+          }
+          continue;
+        }
+
+        // Seznamy (odrážkové, číslované i úkolové)
+        const listRes = parseMdList(lines, i, ctx);
+        if (listRes) {
+          out.push(listRes.html);
+          i = listRes.endIdx;
+          continue;
+        }
+
+        // Běžný odstavec
+        const pLines = [];
+        while (i < lines.length) {
+          const cur = lines[i];
+          const ct = cur.trim();
+          if (!ct) break;
+          if (/^\uE000MD\d+\uE001$/.test(ct)) break;
+          if (/^(#{1,6}\s+|:::|={3,}|[-*_]{3,}\s*$|~{3,}|>\s?)/.test(ct)) break;
+          if (/^([ \t]*)([-*+]|\d+\.)\s+/.test(cur)) break;
+          if (/^!\[\[[^\]]+\]\]$/.test(ct) || /^!\[[^\]]*\]\([^)]+\)$/.test(ct)) break;
+          if (lines[i + 1] && cur.includes("|") && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1])) break;
+          pLines.push(ct);
+          i++;
+        }
+        if (pLines.length > 0) {
+          out.push(`<p>${pLines.map(pl => parseMdInline(pl, ctx)).join("<br>")}</p>`);
+        } else {
+          i++;
+        }
+      }
+
+      return out.join("\n");
+    }
+
+    function renderRichMarkdown(raw, node) {
+      const { meta, body } = extractYamlFrontmatter(raw);
+      const ctx = {
+        tokens: [],
+        accentColor: (node && node.color) ? node.color : "#c894ff",
+        hasBlockRich: false
+      };
+
+      // 1. Ochrana oplocených bloků (``` nebo ~~~) pro chronos, chart, latex/math i kód
+      let work = String(body || "").replace(/\r\n/g, "\n");
+      const fencedRe = new RegExp(`(^|\\n)(${MD_FENCE}|~~~)([A-Za-z0-9_-]*)[^\\n]*\\n([\\s\\S]*?)\\n\\2[ \\t]*(?=\\n|$)`, "g");
+      work = work.replace(fencedRe, (_, lead, _fence, langRaw, code) => {
+        const lang = normalize(langRaw || "");
+        ctx.hasBlockRich = true;
+        let html = "";
+        if (lang === "math" || lang === "latex" || lang === "tex") {
+          html = renderMathHtml(code, true);
+        } else if (lang === "chronos" || lang === "timeline" || lang === "osa" || lang === "casova-osa") {
+          html = parseChronosBlock(code, ctx);
+        } else if (lang === "chart" || lang === "graf") {
+          html = parseChartBlock(code, ctx.accentColor);
+        } else {
+          const langBar = langRaw ? `<div class="md-code-lang">${esc(langRaw)}</div>` : "";
+          html = `<div class="md-code-block">${langBar}<pre><code>${esc(code)}</code></pre></div>`;
+        }
+        return `${lead}\n${makeMdToken(ctx, html)}\n`;
+      });
+
+      // 2. Ochrana blokového LaTeXu ($$ ... $$ a \[ ... \])
+      work = work.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => {
+        ctx.hasBlockRich = true;
+        return `\n${makeMdToken(ctx, renderMathHtml(tex, true))}\n`;
+      });
+      work = work.replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => {
+        ctx.hasBlockRich = true;
+        return `\n${makeMdToken(ctx, renderMathHtml(tex, true))}\n`;
+      });
+
+      const html = restoreMdTokens(parseMdBlocks(work.split("\n"), ctx), ctx);
+      return { html, meta, hasBlockRich: ctx.hasBlockRich };
+    }
+
+    function buildBadgesHtml(node, meta) {
+      const seen = new Set();
+      const badges = [];
+      const pushBadge = (label, cls) => {
+        const clean = String(label || "").trim();
+        if (!clean) return;
+        const key = `${cls}:${normalize(clean)}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        badges.push(`<span class="card-badge ${cls}">${esc(clean)}</span>`);
+      };
+
+      const toArr = v => Array.isArray(v) ? v : (v ? [v] : []);
+      if (meta) {
+        toArr(meta.predmet || meta.subject).forEach(v => pushBadge(v, "card-badge--predmet"));
+        toArr(meta.tema || meta.topic).forEach(v => pushBadge(v, "card-badge--tema"));
+        toArr(meta.sekundarni_tema || meta.tema_sek || meta.secondary_theme).forEach(v => pushBadge(v, "card-badge--sekundarni"));
+      }
+      if (!node.isFrontier && Array.isArray(node.predmet)) {
+        node.predmet.forEach(v => pushBadge(v, "card-badge--predmet"));
+      }
+      if (node.tema) pushBadge(node.tema, "card-badge--tema");
+      if (Array.isArray(node.temaSek)) {
+        node.temaSek.forEach(v => pushBadge(v, "card-badge--sekundarni"));
+      }
+
+      return badges.length > 0 ? `<div class="card-badges">${badges.join("")}</div>` : "";
+    }
+
+    /* Post-render vylepšení karty pojmu bez nutnosti měnit stávající handlery rozporů a vazeb */
+    let pendingEnhanceNode = null;
+    let isEnhancingCard = false;
+    let wikilinkClickBound = false;
+    let richImgErrorBound = false;
+
+    function enhanceConceptCard(node) {
+      if (!node || state.openCardId !== node.id || !conceptCard) return;
+      if (conceptCard.dataset.enhancedId === node.id) return;
+
+      isEnhancingCard = true;
+      try {
+        if (!richImgErrorBound) {
+          richImgErrorBound = true;
+          // Capture phase catches non-bubbling <img> load errors without relying on inline onerror attributes
+          conceptCard.addEventListener("error", ev => {
+            const img = ev.target;
+            if (img && img.tagName === "IMG" && img.getAttribute && img.getAttribute("data-md-img") === "1") {
+              mdImgFallback(img);
+            }
+          }, true);
+        }
+
+        if (!wikilinkClickBound) {
+          wikilinkClickBound = true;
+          conceptCard.addEventListener("click", ev => {
+            const btn = ev.target && ev.target.closest ? ev.target.closest(".md-wikilink[data-node-id]") : null;
+            if (!btn) return;
+            ev.stopPropagation();
+            const targetId = btn.getAttribute("data-node-id");
+            if (targetId && nodeMap.has(targetId)) {
+              openConceptCard(targetId, true);
+            }
+          });
+        }
+
+        const hasBody = Boolean(node.body && node.body.trim());
+        const defText = node.def || "";
+        const defIsRich = hasRichMarkdownSyntax(defText);
+        let mergedMeta = null;
+        let shouldExpand = false;
+
+        // 1. Zpracování node.def / node.body s Markdown + LaTeX + chronos + tabulkami + grafy
+        const defEl = conceptCard.querySelector(".card-def");
+        const scrollEl = conceptCard.querySelector(".card-scroll");
+        const firstSection = scrollEl ? scrollEl.querySelector(".card-section") : null;
+
+        if (hasBody) {
+          const bodyRes = renderRichMarkdown(node.body, node);
+          mergedMeta = bodyRes.meta || mergedMeta;
+          if (bodyRes.hasBlockRich || node.body.length > 320) shouldExpand = true;
+
+          if (defEl && defText.trim() && defText.trim() !== node.body.trim()) {
+            const defRes = renderRichMarkdown(defText, node);
+            mergedMeta = defRes.meta || mergedMeta;
+            const inlineDef = document.createElement("div");
+            inlineDef.className = "md-body";
+            inlineDef.innerHTML = defRes.html;
+            defEl.replaceWith(inlineDef);
+
+            const bodySec = document.createElement("div");
+            bodySec.className = "card-section";
+            bodySec.innerHTML = `<div class="sec-label">Podrobné poznámky</div><div class="md-body">${bodyRes.html}</div>`;
+            inlineDef.closest(".card-section").after(bodySec);
+          } else if (defEl) {
+            const mdWrap = document.createElement("div");
+            mdWrap.className = "md-body";
+            mdWrap.innerHTML = bodyRes.html;
+            defEl.replaceWith(mdWrap);
+          } else if (firstSection) {
+            const bodySec = document.createElement("div");
+            bodySec.className = "card-section";
+            bodySec.innerHTML = `<div class="sec-label">Poznámky</div><div class="md-body">${bodyRes.html}</div>`;
+            firstSection.after(bodySec);
+          }
+        } else if (defEl && defIsRich) {
+          const defRes = renderRichMarkdown(defText, node);
+          mergedMeta = defRes.meta || mergedMeta;
+          if (defRes.hasBlockRich || defText.length > 320) shouldExpand = true;
+          const mdWrap = document.createElement("div");
+          mdWrap.className = "md-body";
+          mdWrap.innerHTML = defRes.html;
+          defEl.replaceWith(mdWrap);
+        }
+
+        // 2. Inline formátování a vzorce uvnitř odrážek .card-facts
+        if (Array.isArray(node.facts) && node.facts.length > 0) {
+          const factLis = conceptCard.querySelectorAll(".card-facts li");
+          const ctxFacts = { tokens: [], accentColor: node.color || "#c894ff", hasBlockRich: false };
+          factLis.forEach((li, idx) => {
+            const rawFact = node.facts[idx];
+            if (rawFact && hasRichMarkdownSyntax(rawFact)) {
+              li.innerHTML = parseMdInline(rawFact, ctxFacts);
+            }
+          });
+        }
+
+        // 3. Více grafů / obrázků z polí node.charts a node.images
+        if (scrollEl) {
+          const connList = scrollEl.querySelector(".conn-list");
+          const anchorSec = connList ? connList.closest(".card-section") : null;
+
+          if (Array.isArray(node.charts) && node.charts.length > 0) {
+            shouldExpand = true;
+            const cSec = document.createElement("div");
+            cSec.className = "card-section";
+            cSec.innerHTML = `<div class="sec-label">Grafy</div><div class="md-body">${node.charts.map(c => renderRichChartCard(c, node.color)).join("")}</div>`;
+            if (anchorSec) anchorSec.before(cSec);
+            else scrollEl.appendChild(cSec);
+          }
+
+          if (Array.isArray(node.images) && node.images.length > 0) {
+            shouldExpand = true;
+            const iSec = document.createElement("div");
+            iSec.className = "card-section";
+            const figs = node.images.map(im => {
+              if (typeof im === "string") return renderRichImageHtml(im, node.title, "", null, true);
+              return renderRichImageHtml(im.src || im.url || "", im.alt || node.title, im.caption || "", im.width || null, true);
+            }).join("");
+            iSec.innerHTML = `<div class="sec-label">Galerie</div><div class="md-body">${figs}</div>`;
+            if (anchorSec) anchorSec.before(iSec);
+            else scrollEl.appendChild(iSec);
+          }
+        }
+
+        // 4. Štítky frontmatteru (předmět, téma, sekundární téma)
+        if (firstSection && !firstSection.querySelector(".card-badges")) {
+          const badgesHtml = buildBadgesHtml(node, mergedMeta);
+          if (badgesHtml && (mergedMeta || node.tema || (node.temaSek && node.temaSek.length > 0))) {
+            firstSection.insertAdjacentHTML("beforeend", badgesHtml);
+          }
+        }
+
+        conceptCard.classList.toggle("has-rich-content", shouldExpand);
+        conceptCard.dataset.enhancedId = node.id;
+        conceptCard.querySelectorAll('img[data-md-img="1"]').forEach(img => {
+          if (img.complete && img.naturalWidth === 0) mdImgFallback(img);
+        });
+        hydratePendingKatex(conceptCard);
+      } catch (err) {
+        console.warn("Chyba při vykreslování bohatého obsahu karty:", err);
+      } finally {
+        cardEnhanceObserver.takeRecords();
+        isEnhancingCard = false;
+      }
+    }
+
+    const cardEnhanceObserver = new MutationObserver(() => {
+      if (isEnhancingCard || !pendingEnhanceNode) return;
+      const target = pendingEnhanceNode;
+      pendingEnhanceNode = null;
+      enhanceConceptCard(target);
+    });
+    cardEnhanceObserver.observe(conceptCard, { childList: true });
+
+    function scheduleConceptCardEnhance(node) {
+      pendingEnhanceNode = node;
+    }
+
     function openConceptCard(nodeId, pushHistory = true) {
       const node = nodeMap.get(nodeId);
       if (!node) return;
+      conceptCard.classList.remove("has-rich-content");
+      delete conceptCard.dataset.enhancedId;
+      scheduleConceptCardEnhance(node);
 
       if (pushHistory && state.openCardId && state.openCardId !== nodeId) {
         state.cardHistory.push(state.openCardId);
@@ -4344,1216 +6338,3 @@
         }
       }
       if (node.chart && Array.isArray(node.chart.data) && node.chart.data.length > 0) {
-        mediaHtml += `
-          <div class="card-section">
-            <div class="sec-label">Vizualizace dat</div>
-            <div class="media-frame">
-              <div class="media-head"><span>${esc(node.chart.title || "Graf")}</span><span>${esc((node.chart.type || "bar").toUpperCase())}</span></div>
-              <div class="media-svg-wrap">${renderChartSvg(node.chart, node.color)}</div>
-            </div>
-          </div>
-        `;
-      }
-
-      // Optional conflict resolution panel
-      let conflictHtml = "";
-      if (node.status === "conflict" && node.conflict) {
-        const cf = node.conflict;
-        conflictHtml = `
-          <div class="card-section">
-            <div class="conflict-box">
-              <div class="conflict-title">Zaznamenán rozpor ve zdrojích</div>
-              ${cf.oldText ? `<div class="conflict-row"><b>Původní znění:</b> ${esc(cf.oldText)}${cf.oldSource ? `<span class="conflict-src">${esc(cf.oldSource)}</span>` : ""}</div>` : ""}
-              ${cf.newText ? `<div class="conflict-row"><b>Novější pojetí:</b> ${esc(cf.newText)}${cf.newSource ? `<span class="conflict-src">${esc(cf.newSource)}</span>` : ""}</div>` : ""}
-              ${cf.suggestion ? `<div class="conflict-row"><b>Doporučení:</b> ${esc(cf.suggestion)}</div>` : ""}
-              <div class="conflict-actions">
-                <button type="button" class="art-btn primary" data-conflict-action="accept-new">Přijmout novější</button>
-                <button type="button" class="art-btn" data-conflict-action="dismiss">Ponechat stávající</button>
-              </div>
-            </div>
-          </div>
-        `;
-      }
-
-      conceptCard.style.setProperty("--nc", node.color);
-      conceptCard.innerHTML = `
-        <div class="card-accent"></div>
-        <div class="card-meta-bar">
-          <div class="meta-theme-cell">
-            <span class="meta-theme-sq${node.isFrontier ? " is-frontier" : ""}"></span>
-            <span class="meta-theme-name">${esc(themeLabel)}</span>
-          </div>
-          <div class="meta-right-group">
-            <span class="meta-subject-cell">${esc(subjectLabel)}</span>
-            ${state.cardHistory.length > 0 ? `<button type="button" class="meta-action-btn" id="btnCardBack" title="Zpět">←</button>` : ""}
-            <button type="button" class="meta-action-btn" id="btnCardClose" title="Zavřít (Esc)">×</button>
-          </div>
-        </div>
-        <div class="card-scroll">
-          <div class="card-section">
-            <h2 class="card-title">${esc(node.title)}</h2>
-            ${aliasParts.length > 0 ? `<div class="card-aliases">${esc(aliasParts.join(" · "))}</div>` : ""}
-          </div>
-          <div class="card-section">
-            <div class="sec-label">${node.isFrontier ? "Navazující oblast" : "Definice"}</div>
-            <p class="card-def">${esc(node.isFrontier ? (node.why || "Okrajový pojem k dalšímu studiu.") : (node.def || "Definice zatím nebyla doplněna."))}</p>
-          </div>
-          ${node.facts && node.facts.length > 0 ? `
-            <div class="card-section">
-              <div class="sec-label">Klíčová fakta</div>
-              <ul class="card-facts">${node.facts.map(f => `<li>${esc(f)}</li>`).join("")}</ul>
-            </div>
-          ` : ""}
-          ${conflictHtml}
-          ${mediaHtml}
-          ${neighbors.length > 0 ? `
-            <div class="card-section">
-              <div class="sec-label">Související pojmy (${neighbors.length})</div>
-              <div class="conn-list">
-                ${neighbors.map(({ nb, why }) => `
-                  <button type="button" class="conn-cell" data-target-id="${esc(nb.id)}">
-                    <div class="conn-cell-top">
-                      <span class="conn-cell-left">
-                        <span class="conn-cell-dot${nb.isFrontier ? " is-frontier" : ""}" style="background:${esc(nb.color)}"></span>
-                        <span>${esc(nb.title)}</span>
-                        ${nb.status === "conflict" ? `<span class="conflict-tag">ROZPOR</span>` : ""}
-                      </span>
-                      <span class="conn-cell-arrow">→</span>
-                    </div>
-                    ${why ? `<div class="conn-cell-why">${esc(why)}</div>` : ""}
-                  </button>
-                `).join("")}
-              </div>
-            </div>
-          ` : ""}
-        </div>
-        <div class="card-footer">
-          <span class="path">${esc(node.source || state.sourceName)}</span>
-          <span class="ro-badge">${node.isFrontier ? "Hranice" : "Pojem"}</span>
-        </div>
-      `;
-
-      const btnClose = conceptCard.querySelector("#btnCardClose");
-      if (btnClose) btnClose.addEventListener("click", () => closeConceptCard());
-
-      const btnBack = conceptCard.querySelector("#btnCardBack");
-      if (btnBack) {
-        btnBack.addEventListener("click", () => {
-          const prevId = state.cardHistory.pop();
-          if (prevId) openConceptCard(prevId, false);
-        });
-      }
-
-      conceptCard.querySelectorAll(".conn-cell").forEach(btn => {
-        btn.addEventListener("click", () => {
-          const targetId = btn.getAttribute("data-target-id");
-          if (targetId) openConceptCard(targetId, true);
-        });
-      });
-
-      conceptCard.querySelectorAll("[data-conflict-action]").forEach(btn => {
-        btn.addEventListener("click", () => {
-          const action = btn.getAttribute("data-conflict-action");
-          if (action === "accept-new" && node.conflict && node.conflict.newText) {
-            node.def = node.conflict.newText;
-            if (node.conflict.newSource) node.source = node.conflict.newSource;
-          }
-          node.status = "";
-          node.conflict = null;
-          openConceptCard(node.id, false);
-          requestRender();
-        });
-      });
-
-      requestRender();
-    }
-
-    function closeConceptCard(silent = false) {
-      if (!state.openCardId && !cardLayer.classList.contains("open")) return;
-      state.openCardId = null;
-      state.cardHistory = [];
-      document.body.classList.remove("card-open");
-      cardLayer.classList.remove("open");
-      cardLayer.setAttribute("aria-hidden", "true");
-      if (!silent) {
-        if (state.searchQuery && !state.isMobile) {
-          computeDesktopSearchSlots();
-          positionDesktopSearchLabels();
-        }
-        requestRender();
-      }
-    }
-
-    /* =====================================================================
-       External Data Loaders (data.json, Drag & Drop JSON, Markdown Folders)
-       ===================================================================== */
-    function showLoadError(htmlMsg) {
-      loadErrorMsg.innerHTML = htmlMsg;
-      loadErrorBanner.classList.add("visible");
-    }
-
-    function hideLoadError() {
-      loadErrorBanner.classList.remove("visible");
-      loadErrorMsg.innerHTML = "";
-    }
-
-    function openFolderModal() {
-      state.folderModalOpen = true;
-      folderModalLayer.classList.add("open");
-      folderModalLayer.setAttribute("aria-hidden", "false");
-      btnReloadFolder.style.display = state.dirHandle ? "inline-block" : "none";
-      folderModalStatus.textContent = "";
-    }
-
-    function closeFolderModal() {
-      if (!state.folderModalOpen) return;
-      state.folderModalOpen = false;
-      folderModalLayer.classList.remove("open");
-      folderModalLayer.setAttribute("aria-hidden", "true");
-    }
-
-    function loadDemoDataset() {
-      hideLoadError();
-      loadDataset({
-        sourceName: "Základní ukázka",
-        themes: DEMO_THEMES,
-        concepts: DEMO_CONCEPTS,
-        frontier: DEMO_FRONTIER,
-        edges: DEMO_EDGES
-      });
-    }
-
-    function loadJsonText(rawText, fallbackName = "data.json") {
-      const parsed = parseJsonSafe(rawText);
-      if (!parsed || typeof parsed !== "object") {
-        throw new Error("Neplatná struktura JSON souboru.");
-      }
-      if (!parsed.sourceName) parsed.sourceName = fallbackName;
-      hideLoadError();
-      loadDataset(parsed);
-      folderModalStatus.textContent = `Načteno: ${parsed.sourceName} (${activeConcepts.length} pojmů, ${links.length} vazeb).`;
-    }
-
-    /**
-     * Parses a collection of Markdown (.md) notes with optional YAML frontmatter
-     * and [[WikiLinks]] into a graph dataset.
-     */
-    function parseMarkdownEntries(entries, folderLabel = "Složka Markdown") {
-      const concepts = [];
-      const edges = [];
-      const themesByLabel = new Map();
-      const titleToId = new Map();
-      const rawWikiLinks = [];
-
-      entries.forEach(({ path, text }, idx) => {
-        const cleanText = String(text || "").replace(/\r\n/g, "\n");
-        let body = cleanText;
-        const meta = {};
-
-        // Parse optional YAML frontmatter
-        const fmMatch = cleanText.match(/^---\n([\s\S]*?)\n---\n?/);
-        if (fmMatch) {
-          body = cleanText.slice(fmMatch[0].length);
-          const lines = fmMatch[1].split("\n");
-          for (const line of lines) {
-            const m = line.match(/^([a-zA-Z0-9_-]+)\s*:\s*(.*)$/);
-            if (!m) continue;
-            const k = m[1].trim().toLowerCase();
-            let v = m[2].trim();
-            if (v.startsWith("[") && v.endsWith("]")) {
-              meta[k] = v.slice(1, -1).split(",").map(s => s.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
-            } else {
-              meta[k] = v.replace(/^["']|["']$/g, "");
-            }
-          }
-        }
-
-        const fileName = path.split("/").pop().replace(/\.md$/i, "");
-        const h1Match = body.match(/^#\s+(.+)$/m);
-        const title = String(meta.title || (h1Match ? h1Match[1].trim() : fileName));
-        const id = String(meta.id || slugify(title) || `md-${idx}`);
-
-        const folderPart = path.includes("/") ? path.split("/").slice(-2, -1)[0] : "";
-        const themeLabel = String(meta.theme || meta.tema || folderPart || "Poznámky");
-        const themeId = `t-${slugify(themeLabel)}`;
-        if (!themesByLabel.has(themeId)) {
-          themesByLabel.set(themeId, {
-            id: themeId,
-            label: themeLabel,
-            color: THEME_PALETTE[themesByLabel.size % THEME_PALETTE.length]
-          });
-        }
-
-        // Extract [[WikiLinks]] from markdown body
-        const wikiRe = /\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|([^\]]+))?\]\]/g;
-        let wm;
-        while ((wm = wikiRe.exec(body)) !== null) {
-          rawWikiLinks.push({ fromId: id, targetName: wm[1].trim(), why: (wm[2] || "").trim() });
-        }
-
-        const plainBody = body
-          .replace(/^#\s+.+$/m, "")
-          .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")
-          .replace(/\[\[([^\]]+)\]\]/g, "$1")
-          .trim();
-
-        const paragraphs = plainBody.split(/\n{2,}/).map(p => p.trim()).filter(Boolean);
-        const def = String(meta.def || meta.definition || (paragraphs[0] || "").replace(/\s+/g, " "));
-        const facts = [];
-        const bulletRe = /^\s*[-*]\s+(.+)$/gm;
-        let bm;
-        while ((bm = bulletRe.exec(plainBody)) !== null && facts.length < 6) {
-          facts.push(bm[1].trim());
-        }
-
-        const concept = {
-          id,
-          title,
-          en: meta.en ? String(meta.en) : "",
-          aliases: Array.isArray(meta.aliases) ? meta.aliases : (meta.aliases ? [String(meta.aliases)] : []),
-          theme: themeId,
-          predmet: Array.isArray(meta.predmet) ? meta.predmet : (meta.predmet ? [String(meta.predmet)] : [themeLabel]),
-          def,
-          facts,
-          image: meta.image ? String(meta.image) : "",
-          source: path
-        };
-
-        concepts.push(concept);
-        titleToId.set(normalize(title), id);
-        titleToId.set(normalize(fileName), id);
-        titleToId.set(normalize(id), id);
-      });
-
-      for (const lk of rawWikiLinks) {
-        const targetId = titleToId.get(normalize(lk.targetName));
-        if (targetId && targetId !== lk.fromId) {
-          edges.push([lk.fromId, targetId, lk.why]);
-        }
-      }
-
-      if (concepts.length === 0) {
-        throw new Error("Ve složce nebyly nalezeny žádné .md poznámky ani data.json.");
-      }
-
-      return {
-        sourceName: folderLabel,
-        themes: Array.from(themesByLabel.values()),
-        concepts,
-        frontier: [],
-        edges
-      };
-    }
-
-    function registerImageBlob(file, relPath) {
-      const url = URL.createObjectURL(file);
-      if (relPath) customImages.set(relPath, url);
-      customImages.set(file.name, url);
-    }
-
-    async function handleFileList(fileList, label = "Vybrané soubory") {
-      const files = Array.from(fileList || []);
-      if (files.length === 0) return;
-
-      // Register any dropped/picked images for concept cards
-      const jsonFiles = [];
-      const mdFiles = [];
-      for (const f of files) {
-        const rel = f.webkitRelativePath || f.name;
-        if (/\.(png|jpe?g|webp|gif|svg)$/i.test(f.name)) {
-          registerImageBlob(f, rel);
-        } else if (/\.json$/i.test(f.name) && !/embeddings\.json$/i.test(f.name)) {
-          jsonFiles.push(f);
-        } else if (/\.md$/i.test(f.name)) {
-          mdFiles.push(f);
-        }
-      }
-
-      try {
-        if (jsonFiles.length > 0) {
-          const preferred = jsonFiles.find(f => /^data\.json$/i.test(f.name)) || jsonFiles[0];
-          const text = await preferred.text();
-          loadJsonText(text, preferred.name);
-          closeFolderModal();
-          return;
-        }
-        if (mdFiles.length > 0) {
-          const entries = await Promise.all(mdFiles.map(async f => ({
-            path: f.webkitRelativePath || f.name,
-            text: await f.text()
-          })));
-          const dataset = parseMarkdownEntries(entries, label);
-          hideLoadError();
-          loadDataset(dataset);
-          folderModalStatus.textContent = `Načteno ${entries.length} Markdown poznámek.`;
-          closeFolderModal();
-          return;
-        }
-        folderModalStatus.textContent = "Nebyl nalezen žádný podporovaný soubor (.json nebo .md).";
-      } catch (err) {
-        folderModalStatus.textContent = `Chyba načítání: ${err && err.message ? err.message : err}`;
-      }
-    }
-
-    async function collectDirectoryFiles(dirHandle, prefix = "") {
-      const results = [];
-      for await (const entry of dirHandle.values()) {
-        const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-        if (entry.kind === "file") {
-          const file = await entry.getFile();
-          results.push({ file, rel });
-        } else if (entry.kind === "directory" && !entry.name.startsWith(".")) {
-          const nested = await collectDirectoryFiles(entry, rel);
-          results.push(...nested);
-        }
-      }
-      return results;
-    }
-
-    async function loadFromDirectoryHandle(dirHandle) {
-      try {
-        state.dirHandle = dirHandle;
-        btnReloadFolder.style.display = "inline-block";
-        const collected = await collectDirectoryFiles(dirHandle);
-        const jsonEntries = [];
-        const mdEntries = [];
-
-        for (const item of collected) {
-          if (/\.(png|jpe?g|webp|gif|svg)$/i.test(item.file.name)) {
-            registerImageBlob(item.file, item.rel);
-          } else if (/\.json$/i.test(item.file.name) && !/embeddings\.json$/i.test(item.file.name)) {
-            jsonEntries.push(item);
-          } else if (/\.md$/i.test(item.file.name)) {
-            mdEntries.push(item);
-          }
-        }
-
-        if (jsonEntries.length > 0) {
-          const preferred = jsonEntries.find(x => /^data\.json$/i.test(x.file.name)) || jsonEntries[0];
-          const text = await preferred.file.text();
-          loadJsonText(text, `${dirHandle.name} / ${preferred.file.name}`);
-          closeFolderModal();
-          return;
-        }
-        if (mdEntries.length > 0) {
-          const entries = await Promise.all(mdEntries.map(async x => ({
-            path: x.rel,
-            text: await x.file.text()
-          })));
-          const dataset = parseMarkdownEntries(entries, dirHandle.name);
-          hideLoadError();
-          loadDataset(dataset);
-          closeFolderModal();
-          return;
-        }
-        folderModalStatus.textContent = `Ve složce „${dirHandle.name}“ nebyl nalezen žádný .json ani .md soubor.`;
-      } catch (err) {
-        folderModalStatus.textContent = `Chyba čtení složky: ${err && err.message ? err.message : err}`;
-      }
-    }
-
-    async function tryAutoloadDataJson() {
-      const params = new URLSearchParams(location.search);
-
-      // Optional stress-test benchmark via ?benchmark=1000
-      const benchParam = params.get("benchmark");
-      if (benchParam) {
-        const count = Math.max(50, Math.min(3000, parseInt(benchParam, 10) || 1000));
-        loadDataset(generateBenchmarkDataset(count));
-        return;
-      }
-
-      const customDataUrl = params.get("data");
-      const isHttp = /^https?:$/i.test(location.protocol);
-      if (!isHttp && !customDataUrl) {
-        loadDemoDataset();
-        return;
-      }
-
-      const targetUrl = customDataUrl
-        ? customDataUrl
-        : `${getBaseDirPath()}data.json?_=${Date.now()}`;
-
-      try {
-        const res = await fetch(targetUrl, { cache: "no-store" });
-        if (!res.ok) {
-          if (customDataUrl) {
-            showLoadError(`Nepodařilo se načíst <b>${esc(customDataUrl)}</b> (HTTP ${res.status}). Zobrazena ukázka.`);
-          }
-          loadDemoDataset();
-          return;
-        }
-        const txt = await res.text();
-        loadJsonText(txt, customDataUrl || "data.json");
-      } catch (err) {
-        if (customDataUrl) {
-          showLoadError(`Chyba načtení <b>${esc(customDataUrl)}</b>: ${esc(err && err.message ? err.message : String(err))}`);
-        } else if (err instanceof SyntaxError) {
-          showLoadError(`Soubor <b>data.json</b> obsahuje syntaktickou chybu: ${esc(err.message)}`);
-        }
-        loadDemoDataset();
-      }
-    }
-
-    /* =====================================================================
-       Responsive Mobile Mode & Visual Viewport (Software Keyboard) Tracking
-       ===================================================================== */
-    function detectMobileMode() {
-      const coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
-      const narrow = window.innerWidth <= 820;
-      const nextMobile = Boolean(coarse || narrow);
-      const changed = nextMobile !== state.isMobile;
-      state.isMobile = nextMobile;
-      document.body.classList.toggle("mobile-mode", nextMobile);
-
-      if (changed && state.searchQuery) {
-        if (nextMobile) {
-          state.searchSlots.clear();
-          searchLabelsContainer.innerHTML = "";
-          state.searchAnimActive = true;
-          renderMobileSearchUI();
-        } else {
-          mobileSearchListInner.innerHTML = "";
-          renderDesktopSearchUI();
-        }
-        requestRender();
-      }
-    }
-
-    function updateVisualViewport() {
-      const vv = window.visualViewport;
-      if (vv) {
-        document.documentElement.style.setProperty("--vv-height", `${Math.round(vv.height)}px`);
-        document.documentElement.style.setProperty("--vv-top", `${Math.round(vv.offsetTop)}px`);
-        const kbOpen = window.innerHeight - vv.height > 120;
-        document.body.classList.toggle("keyboard-open", kbOpen);
-      } else {
-        document.documentElement.style.setProperty("--vv-height", `${window.innerHeight}px`);
-        document.documentElement.style.setProperty("--vv-top", "0px");
-        document.body.classList.remove("keyboard-open");
-      }
-    }
-
-    /* =====================================================================
-       Main Animation, Physics & Smooth Search-Oval Loop
-       ===================================================================== */
-    function requestRender() {
-      state.needsRender = true;
-      if (!state.rafId) {
-        state.rafId = requestAnimationFrame(mainLoop);
-      }
-    }
-
-    function mainLoop(now) {
-      const rawDt = state.lastLoopTime ? (now - state.lastLoopTime) / 16.6667 : 1;
-      state.lastLoopTime = now;
-      const dt = Math.max(0.45, Math.min(1.65, rawDt));
-
-      let didUpdate = false;
-      let needsContinue = false;
-
-      // 1. Live Physics Simulation (smooth dt-normalized step + clean equilibrium settle)
-      if (state.simAlpha > 0.01 || state.draggedNode || now < state.simHoldUntil) {
-        if (state.draggedNode) {
-          state.simAlpha = Math.max(state.simAlpha, 0.36);
-          state.simCalmFrames = 0;
-        } else {
-          state.simAlpha += (state.simAlphaTarget - state.simAlpha) * (1 - Math.pow(0.955, dt));
-        }
-
-        const maxDisp = stepPhysics(Math.max(0.08, state.simAlpha), dt, 2, 0.65);
-        didUpdate = true;
-
-        if (!state.draggedNode && now >= state.simHoldUntil) {
-          if (maxDisp < 0.035) {
-            state.simCalmFrames++;
-            if (state.simCalmFrames >= 10 || state.simAlpha < 0.012) {
-              for (let i = 0; i < nodes.length; i++) {
-                nodes[i].vx = 0;
-                nodes[i].vy = 0;
-              }
-              state.simAlpha = 0;
-              state.simCalmFrames = 0;
-            } else {
-              needsContinue = true;
-            }
-          } else {
-            state.simCalmFrames = 0;
-            needsContinue = true;
-          }
-        } else {
-          needsContinue = true;
-        }
-      }
-
-      // 2. Smooth Camera Interpolation
-      if (state.cameraAnimActive && state.camTarget) {
-        const k = 1 - Math.pow(0.82, dt);
-        const dx = state.camTarget.x - state.cam.x;
-        const dy = state.camTarget.y - state.cam.y;
-        const ds = state.camTarget.scale - state.cam.scale;
-        state.cam.x += dx * k;
-        state.cam.y += dy * k;
-        state.cam.scale += ds * k;
-        didUpdate = true;
-
-        if (Math.hypot(dx, dy) < 0.4 && Math.abs(ds) < 0.0008) {
-          state.cam.x = state.camTarget.x;
-          state.cam.y = state.camTarget.y;
-          state.cam.scale = state.camTarget.scale;
-          state.camTarget = null;
-          state.cameraAnimActive = false;
-        } else {
-          needsContinue = true;
-        }
-      }
-
-      // 3. Smooth Damped-Spring Search Oval Animation (Pull Out & Glide Home)
-      if (state.searchAnimActive) {
-        let anyMoving = false;
-        const isDesktopSearch = Boolean(state.searchQuery) && !state.isMobile && !state.openCardId;
-        const kSpring = 0.24 * dt;
-        const kDamp = Math.pow(0.66, dt);
-        const kPullT = 1 - Math.pow(0.80, dt);
-        const epsPos = 0.3 / Math.max(0.2, state.cam.scale);
-        const epsVel = 0.18 / Math.max(0.2, state.cam.scale);
-
-        for (let i = 0; i < nodes.length; i++) {
-          const n = nodes[i];
-          const slot = isDesktopSearch ? state.searchSlots.get(n.id) : null;
-          if (!n._pullActive && !slot) continue;
-
-          if (slot) {
-            const targetW = screenToWorld(slot.sx, slot.sy);
-            const dx = targetW.x - n.dispX;
-            const dy = targetW.y - n.dispY;
-            n.dispVx = (n.dispVx + dx * kSpring) * kDamp;
-            n.dispVy = (n.dispVy + dy * kSpring) * kDamp;
-            n.dispX += n.dispVx * dt;
-            n.dispY += n.dispVy * dt;
-            n._pullT += (1 - n._pullT) * kPullT;
-
-            if (
-              Math.hypot(dx, dy) > epsPos ||
-              Math.hypot(n.dispVx, n.dispVy) > epsVel ||
-              Math.abs(1 - n._pullT) > 0.01
-            ) {
-              anyMoving = true;
-            } else {
-              n.dispX = targetW.x;
-              n.dispY = targetW.y;
-              n.dispVx = 0;
-              n.dispVy = 0;
-              n._pullT = 1;
-            }
-          } else {
-            const dx = n.x - n.dispX;
-            const dy = n.y - n.dispY;
-            n.dispVx = (n.dispVx + dx * kSpring) * kDamp;
-            n.dispVy = (n.dispVy + dy * kSpring) * kDamp;
-            n.dispX += n.dispVx * dt;
-            n.dispY += n.dispVy * dt;
-            n._pullT += (0 - n._pullT) * kPullT;
-
-            if (
-              Math.hypot(dx, dy) > epsPos ||
-              Math.hypot(n.dispVx, n.dispVy) > epsVel ||
-              n._pullT > 0.015
-            ) {
-              anyMoving = true;
-            } else {
-              n.dispX = n.x;
-              n.dispY = n.y;
-              n.dispVx = 0;
-              n.dispVy = 0;
-              n._pullT = 0;
-              n._pullActive = false;
-            }
-          }
-        }
-
-        state.searchAnimActive = anyMoving;
-        didUpdate = true;
-        if (anyMoving) needsContinue = true;
-      }
-
-      if (didUpdate || state.needsRender) {
-        state.needsRender = false;
-        renderGraph();
-      }
-
-      if (needsContinue || state.needsRender || state.simAlpha > 0.01 || state.cameraAnimActive || state.searchAnimActive || state.draggedNode) {
-        state.rafId = requestAnimationFrame(mainLoop);
-      } else {
-        state.rafId = null;
-        state.lastLoopTime = 0;
-      }
-    }
-
-    /* =====================================================================
-       Pointer, Touch, Keyboard, Search & Drag-Drop Event Bindings
-       ===================================================================== */
-    function wakePhysics(alpha = 0.42, holdMs = 850) {
-      state.simAlpha = Math.max(state.simAlpha, alpha);
-      state.simHoldUntil = Math.max(state.simHoldUntil, performance.now() + holdMs);
-      state.simCalmFrames = 0;
-      requestRender();
-    }
-
-    function bindEvents() {
-      // --- Mouse interaction on edgesCanvas ---
-      let isMousePanning = false;
-      let pointerDownX = 0;
-      let pointerDownY = 0;
-      let lastMouseX = 0;
-      let lastMouseY = 0;
-      let mouseMoved = false;
-
-      edgesCanvas.addEventListener("mousedown", ev => {
-        if (ev.button !== 0 || state.openCardId || state.folderModalOpen) return;
-        state.camTarget = null;
-        state.cameraAnimActive = false;
-        state.isPointerInteracting = true;
-        pointerDownX = lastMouseX = ev.clientX;
-        pointerDownY = lastMouseY = ev.clientY;
-        mouseMoved = false;
-
-        const hit = findNodeAtScreen(ev.clientX, ev.clientY, 0);
-        if (hit) {
-          if (state.searchQuery && !state.isMobile) {
-            // During desktop search, clicking a pulled dot opens it without dragging the underlying graph
-            state.pendingDragNode = hit;
-          } else {
-            state.pendingDragNode = hit;
-          }
-        } else {
-          isMousePanning = true;
-          edgesCanvas.classList.add("panning");
-        }
-      });
-
-      window.addEventListener("mousemove", ev => {
-        if (state.openCardId || state.folderModalOpen) return;
-
-        const isDesktopSearch = Boolean(state.searchQuery) && !state.isMobile;
-
-        if (state.pendingDragNode || state.draggedNode) {
-          const distFromDown = Math.hypot(ev.clientX - pointerDownX, ev.clientY - pointerDownY);
-          if (!state.draggedNode && distFromDown > 5) {
-            mouseMoved = true;
-            if (!isDesktopSearch) {
-              state.draggedNode = state.pendingDragNode;
-              state.pendingDragNode = null;
-              wakePhysics(0.45, 900);
-            }
-          }
-          if (state.draggedNode) {
-            const rect = edgesCanvas.getBoundingClientRect();
-            const w = screenToWorld(ev.clientX - rect.left, ev.clientY - rect.top);
-            if (state.draggedNode.isFrontier) {
-              const ang = Math.atan2(w.y - coreCy, w.x - coreCx);
-              state.draggedNode.x = coreCx + Math.cos(ang) * coreRadius;
-              state.draggedNode.y = coreCy + Math.sin(ang) * coreRadius;
-            } else {
-              state.draggedNode.x = w.x;
-              state.draggedNode.y = w.y;
-            }
-            state.draggedNode.vx = 0;
-            state.draggedNode.vy = 0;
-            wakePhysics(0.36, 750);
-          }
-          lastMouseX = ev.clientX;
-          lastMouseY = ev.clientY;
-          return;
-        }
-
-        if (isMousePanning) {
-          const dx = ev.clientX - lastMouseX;
-          const dy = ev.clientY - lastMouseY;
-          if (Math.hypot(ev.clientX - pointerDownX, ev.clientY - pointerDownY) > 4) {
-            mouseMoved = true;
-          }
-          state.cam.x -= dx / state.cam.scale;
-          state.cam.y -= dy / state.cam.scale;
-          clampCameraOverscroll();
-          lastMouseX = ev.clientX;
-          lastMouseY = ev.clientY;
-          if (isDesktopSearch) {
-            state.searchAnimActive = true;
-          }
-          requestRender();
-          return;
-        }
-
-        // Hover hit-testing
-        const hit = findNodeAtScreen(ev.clientX, ev.clientY, 0);
-        if (isDesktopSearch) {
-          const nextHoverId = (hit && state.searchSlots.has(hit.id)) ? hit.id : null;
-          if (state.searchHoveredId !== nextHoverId) {
-            state.searchHoveredId = nextHoverId;
-            requestRender();
-          }
-          edgesCanvas.classList.toggle("pointer", Boolean(nextHoverId));
-        } else {
-          if (state.hoveredNode !== hit) {
-            state.hoveredNode = hit;
-            requestRender();
-          }
-          edgesCanvas.classList.toggle("pointer", Boolean(hit));
-        }
-      });
-
-      window.addEventListener("mouseup", () => {
-        const isDesktopSearch = Boolean(state.searchQuery) && !state.isMobile;
-        if (state.pendingDragNode && !mouseMoved) {
-          const clicked = state.pendingDragNode;
-          state.pendingDragNode = null;
-          state.isPointerInteracting = false;
-          openConceptCard(clicked.id);
-          return;
-        }
-        if (state.draggedNode) {
-          state.draggedNode = null;
-          wakePhysics(0.32, 950);
-        }
-        if (isMousePanning) {
-          isMousePanning = false;
-          edgesCanvas.classList.remove("panning");
-          if (!mouseMoved && isDesktopSearch) {
-            clearSearch();
-          } else {
-            ensureCameraInBounds(true);
-          }
-        }
-        state.pendingDragNode = null;
-        state.isPointerInteracting = false;
-      });
-
-      edgesCanvas.addEventListener("dblclick", ev => {
-        if (state.openCardId || state.folderModalOpen || state.searchQuery) return;
-        const hit = findNodeAtScreen(ev.clientX, ev.clientY, 0);
-        if (!hit) {
-          fitCameraToGraph(true);
-        }
-      });
-
-      // Smooth cursor-centered wheel zoom
-      edgesCanvas.addEventListener("wheel", ev => {
-        if (state.openCardId || state.folderModalOpen) return;
-        ev.preventDefault();
-        state.camTarget = null;
-        state.cameraAnimActive = false;
-
-        const rect = edgesCanvas.getBoundingClientRect();
-        const sx = ev.clientX - rect.left;
-        const sy = ev.clientY - rect.top;
-        const before = screenToWorld(sx, sy);
-
-        const zoomFactor = Math.exp(-ev.deltaY * 0.0014);
-        const nextScale = Math.max(0.08, Math.min(4.0, state.cam.scale * zoomFactor));
-        state.cam.scale = nextScale;
-
-        const after = screenToWorld(sx, sy);
-        state.cam.x += before.x - after.x;
-        state.cam.y += before.y - after.y;
-        clampCameraOverscroll();
-
-        if (state.searchQuery && !state.isMobile) {
-          state.searchAnimActive = true;
-        }
-        requestRender();
-      }, { passive: false });
-
-      // --- Touch gestures on edgesCanvas (1-finger pan/drag/tap, 2-finger pinch-zoom) ---
-      let touchMode = "none"; // none | pan | drag | pinch
-      let touchStartX = 0;
-      let touchStartY = 0;
-      let touchLastX = 0;
-      let touchLastY = 0;
-      let touchMoved = false;
-      let pinchStartDist = 0;
-      let pinchStartScale = 1;
-      let pinchWorldCenter = null;
-      let lastTapTime = 0;
-
-      edgesCanvas.addEventListener("touchstart", ev => {
-        if (state.openCardId || state.folderModalOpen) return;
-        if (ev.touches.length === 1) {
-          const t = ev.touches[0];
-          state.camTarget = null;
-          state.cameraAnimActive = false;
-          state.isPointerInteracting = true;
-          touchStartX = touchLastX = t.clientX;
-          touchStartY = touchLastY = t.clientY;
-          touchMoved = false;
-
-          const hit = findNodeAtScreen(t.clientX, t.clientY, 8);
-          if (hit) {
-            state.pendingDragNode = hit;
-            touchMode = "drag";
-          } else {
-            state.pendingDragNode = null;
-            touchMode = "pan";
-          }
-        } else if (ev.touches.length === 2) {
-          ev.preventDefault();
-          state.pendingDragNode = null;
-          state.draggedNode = null;
-          state.camTarget = null;
-          state.cameraAnimActive = false;
-          state.isPointerInteracting = true;
-          touchMode = "pinch";
-          touchMoved = true;
-
-          const t0 = ev.touches[0];
-          const t1 = ev.touches[1];
-          pinchStartDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY) || 1;
-          pinchStartScale = state.cam.scale;
-          const rect = edgesCanvas.getBoundingClientRect();
-          const midX = (t0.clientX + t1.clientX) * 0.5 - rect.left;
-          const midY = (t0.clientY + t1.clientY) * 0.5 - rect.top;
-          pinchWorldCenter = screenToWorld(midX, midY);
-        }
-      }, { passive: false });
-
-      edgesCanvas.addEventListener("touchmove", ev => {
-        if (state.openCardId || state.folderModalOpen) return;
-        ev.preventDefault();
-
-        if (touchMode === "pinch" && ev.touches.length === 2 && pinchWorldCenter) {
-          const t0 = ev.touches[0];
-          const t1 = ev.touches[1];
-          const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY) || 1;
-          const nextScale = Math.max(0.08, Math.min(4.0, pinchStartScale * (dist / pinchStartDist)));
-          state.cam.scale = nextScale;
-
-          const rect = edgesCanvas.getBoundingClientRect();
-          const midX = (t0.clientX + t1.clientX) * 0.5 - rect.left;
-          const midY = (t0.clientY + t1.clientY) * 0.5 - rect.top;
-          state.cam.x = pinchWorldCenter.x - (midX - viewW * 0.5) / nextScale;
-          state.cam.y = pinchWorldCenter.y - (midY - viewH * 0.5) / nextScale;
-          clampCameraOverscroll();
-          requestRender();
-          return;
-        }
-
-        if (ev.touches.length !== 1) return;
-        const t = ev.touches[0];
-        const moveDist = Math.hypot(t.clientX - touchStartX, t.clientY - touchStartY);
-
-        if (touchMode === "drag") {
-          if (!state.draggedNode && moveDist > 8) {
-            touchMoved = true;
-            state.draggedNode = state.pendingDragNode;
-            state.pendingDragNode = null;
-            wakePhysics(0.45, 900);
-          }
-          if (state.draggedNode) {
-            const rect = edgesCanvas.getBoundingClientRect();
-            const w = screenToWorld(t.clientX - rect.left, t.clientY - rect.top);
-            if (state.draggedNode.isFrontier) {
-              const ang = Math.atan2(w.y - coreCy, w.x - coreCx);
-              state.draggedNode.x = coreCx + Math.cos(ang) * coreRadius;
-              state.draggedNode.y = coreCy + Math.sin(ang) * coreRadius;
-            } else {
-              state.draggedNode.x = w.x;
-              state.draggedNode.y = w.y;
-            }
-            state.draggedNode.vx = 0;
-            state.draggedNode.vy = 0;
-            wakePhysics(0.36, 750);
-          }
-        } else if (touchMode === "pan") {
-          if (moveDist > 6) touchMoved = true;
-          const dx = t.clientX - touchLastX;
-          const dy = t.clientY - touchLastY;
-          state.cam.x -= dx / state.cam.scale;
-          state.cam.y -= dy / state.cam.scale;
-          clampCameraOverscroll();
-          requestRender();
-        }
-
-        touchLastX = t.clientX;
-        touchLastY = t.clientY;
-      }, { passive: false });
-
-      edgesCanvas.addEventListener("touchend", ev => {
-        if (ev.touches.length === 0) {
-          if (touchMode === "drag" && state.pendingDragNode && !touchMoved) {
-            const tapped = state.pendingDragNode;
-            state.pendingDragNode = null;
-            state.isPointerInteracting = false;
-            touchMode = "none";
-            openConceptCard(tapped.id);
-            return;
-          }
-          if (touchMode === "pan" && !touchMoved) {
-            const now = performance.now();
-            if (now - lastTapTime < 300) {
-              fitCameraToGraph(true);
-              lastTapTime = 0;
-            } else {
-              lastTapTime = now;
-            }
-          }
-          if (state.draggedNode) {
-            state.draggedNode = null;
-            wakePhysics(0.32, 950);
-          }
-          if (touchMode === "pan" || touchMode === "pinch") {
-            ensureCameraInBounds(true);
-          }
-          state.pendingDragNode = null;
-          state.isPointerInteracting = false;
-          touchMode = "none";
-          pinchWorldCenter = null;
-        }
-      });
-
-      // --- Desktop Type-to-Search & Keyboard Shortcuts ---
-      window.addEventListener("keydown", ev => {
-        // Ctrl+O / Cmd+O opens external JSON / folder modal
-        if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "o") {
-          ev.preventDefault();
-          if (state.folderModalOpen) closeFolderModal();
-          else openFolderModal();
-          return;
-        }
-
-        if (ev.key === "Escape") {
-          if (state.folderModalOpen) {
-            closeFolderModal();
-            return;
-          }
-          if (state.openCardId) {
-            closeConceptCard();
-            return;
-          }
-          if (state.searchQuery) {
-            clearSearch();
-            return;
-          }
-          return;
-        }
-
-        // Ignore typing shortcuts while inside input elements or open dialogs
-        const tag = document.activeElement ? document.activeElement.tagName : "";
-        if (tag === "INPUT" || tag === "TEXTAREA" || state.folderModalOpen || state.openCardId || state.isMobile) {
-          return;
-        }
-
-        if (state.searchQuery) {
-          if (ev.key === "Enter") {
-            ev.preventDefault();
-            const pick = state.searchMatches[state.searchSelectedIdx];
-            if (pick) openConceptCard(pick.id);
-            return;
-          }
-          if (ev.key === "ArrowRight" || ev.key === "ArrowDown" || ev.key === "Tab") {
-            ev.preventDefault();
-            if (state.searchMatches.length > 0) {
-              state.searchSelectedIdx = (state.searchSelectedIdx + 1) % state.searchMatches.length;
-              positionDesktopSearchLabels();
-              requestRender();
-            }
-            return;
-          }
-          if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
-            ev.preventDefault();
-            if (state.searchMatches.length > 0) {
-              state.searchSelectedIdx = (state.searchSelectedIdx - 1 + state.searchMatches.length) % state.searchMatches.length;
-              positionDesktopSearchLabels();
-              requestRender();
-            }
-            return;
-          }
-          if (ev.key === "Backspace") {
-            ev.preventDefault();
-            if (ev.ctrlKey || ev.metaKey) clearSearch();
-            else setSearchQuery(state.searchQuery.slice(0, -1));
-            return;
-          }
-        }
-
-        // Ambient type-to-search: start searching immediately on any printable character
-        if (!ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key.length === 1) {
-          if (ev.key === " " && !state.searchQuery) return;
-          ev.preventDefault();
-          setSearchQuery(state.searchQuery + ev.key);
-        }
-      });
-
-      // --- Mobile Bottom Search Dock Events ---
-      mobileSearchInput.addEventListener("input", () => {
-        setSearchQuery(mobileSearchInput.value);
-      });
-      mobileSearchInput.addEventListener("keydown", ev => {
-        if (ev.key === "Enter") {
-          ev.preventDefault();
-          if (state.searchMatches.length > 0) {
-            mobileSearchInput.blur();
-            openConceptCard(state.searchMatches[0].id);
-          }
-        } else if (ev.key === "Escape") {
-          clearSearch();
-        }
-      });
-      btnMobileClearSearch.addEventListener("click", () => {
-        setSearchQuery("");
-        mobileSearchInput.focus();
-      });
-      btnMobileDismissSearch.addEventListener("click", () => clearSearch());
-      mobileSearchBackdrop.addEventListener("click", () => clearSearch());
-
-      // --- Concept Card Backdrop ---
-      cardBackdrop.addEventListener("click", () => {
-        if (performance.now() - state.cardOpenedAt < 180) return;
-        closeConceptCard();
-      });
-
-      // --- Diagnostic Banner & Temporary AI Status Badge ---
-      btnRetryAutoload.addEventListener("click", () => {
-        hideLoadError();
-        tryAutoloadDataJson();
-      });
-      btnDismissError.addEventListener("click", () => hideLoadError());
-
-      aiStatusBadge.addEventListener("click", () => {
-        if (aiState.status === "error") {
-          aiState.dismissed = false;
-          aiState.extractorPromise = null;
-          startAiPipeline();
-        } else if (aiState.status === "ready") {
-          aiState.dismissed = true;
-          updateAiBadge();
-        }
-      });
-
-      // --- Folder / JSON Modal & File Pickers ---
-      folderModalBackdrop.addEventListener("click", () => closeFolderModal());
-      btnCloseFolderModal.addEventListener("click", () => closeFolderModal());
-
-      btnPickJson.addEventListener("click", () => {
-        jsonFileInput.value = "";
-        jsonFileInput.click();
-      });
-      jsonFileInput.addEventListener("change", () => {
-        if (jsonFileInput.files && jsonFileInput.files.length > 0) {
-          handleFileList(jsonFileInput.files, "JSON");
-        }
-      });
-
-      btnPickFolder.addEventListener("click", async () => {
-        if (typeof window.showDirectoryPicker === "function") {
-          try {
-            const handle = await window.showDirectoryPicker();
-            await loadFromDirectoryHandle(handle);
-            return;
-          } catch (err) {
-            if (err && err.name === "AbortError") return;
-          }
-        }
-        folderFallbackInput.value = "";
-        folderFallbackInput.click();
-      });
-      folderFallbackInput.addEventListener("change", () => {
-        if (folderFallbackInput.files && folderFallbackInput.files.length > 0) {
-          handleFileList(folderFallbackInput.files, "Vybraná složka");
-        }
-      });
-
-      btnReloadFolder.addEventListener("click", async () => {
-        if (state.dirHandle) {
-          await loadFromDirectoryHandle(state.dirHandle);
-        }
-      });
-
-      btnBenchmark1000.addEventListener("click", () => {
-        hideLoadError();
-        loadDataset(generateBenchmarkDataset(1000));
-        closeFolderModal();
-      });
-
-      btnResetDemo.addEventListener("click", () => {
-        loadDemoDataset();
-        closeFolderModal();
-      });
-
-      // --- Drag & Drop JSON / Folder directly onto the Canvas ---
-      let dragCounter = 0;
-      window.addEventListener("dragenter", ev => {
-        ev.preventDefault();
-        dragCounter++;
-        dropOverlay.classList.add("visible");
-      });
-      window.addEventListener("dragover", ev => {
-        ev.preventDefault();
-      });
-      window.addEventListener("dragleave", ev => {
-        ev.preventDefault();
-        dragCounter = Math.max(0, dragCounter - 1);
-        if (dragCounter === 0) dropOverlay.classList.remove("visible");
-      });
-      window.addEventListener("drop", async ev => {
-        ev.preventDefault();
-        dragCounter = 0;
-        dropOverlay.classList.remove("visible");
-
-        const items = ev.dataTransfer && ev.dataTransfer.items;
-        if (items && items.length > 0) {
-          for (const item of items) {
-            if (typeof item.getAsFileSystemHandle === "function") {
-              try {
-                const handle = await item.getAsFileSystemHandle();
-                if (handle && handle.kind === "directory") {
-                  await loadFromDirectoryHandle(handle);
-                  return;
-                }
-              } catch (_) {}
-            }
-          }
-        }
-        if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length > 0) {
-          await handleFileList(ev.dataTransfer.files, "Přetažený soubor");
-        }
-      });
-
-      // --- Window & Visual Viewport Resize ---
-      window.addEventListener("resize", () => {
-        detectMobileMode();
-        updateVisualViewport();
-        resizeCanvases();
-        if (state.searchQuery && !state.isMobile) {
-          computeDesktopSearchSlots();
-          positionDesktopSearchLabels();
-        }
-      });
-
-      if (window.visualViewport) {
-        window.visualViewport.addEventListener("resize", updateVisualViewport);
-        window.visualViewport.addEventListener("scroll", updateVisualViewport);
-      }
-    }
-
-    /* =====================================================================
-       Application Boot
-       ===================================================================== */
-    function init() {
-      detectMobileMode();
-      updateVisualViewport();
-      resizeCanvases();
-      bindEvents();
-      updateAiBadge();
-      tryAutoloadEmbeddings();
-      tryAutoloadDataJson();
-    }
-
-    if (document.readyState === "complete") {
-      init();
-    } else {
-      window.addEventListener("load", init, { once: true });
-    }
-  })();
-  </script>
-</body>
-</html>
