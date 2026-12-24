@@ -988,35 +988,12 @@
       border-color: rgba(181, 136, 94, 0.45);
       border-left-color: var(--search-hl);
     }
-    .m-res-item.is-exact {
-      border-color: rgba(212, 155, 102, 0.62);
-      border-left-color: var(--search-hl);
-    }
-    .m-res-item.is-context {
-      background: rgba(24, 25, 29, 0.92);
-      border-style: dashed;
-      border-left-style: solid;
-    }
 
     .m-res-badges {
       display: inline-flex;
       align-items: center;
       gap: 6px;
       flex: none;
-    }
-
-    .m-res-tag {
-      font: 600 9.5px/1 var(--font-mono);
-      padding: 3px 5px;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-      border: 1px solid var(--border);
-      color: var(--muted);
-    }
-    .m-res-tag.is-exact {
-      border-color: rgba(212, 155, 102, 0.65);
-      color: var(--search-hl);
-      background: rgba(181, 136, 94, 0.12);
     }
 
     .m-res-title {
@@ -4192,12 +4169,6 @@
     function renderMobileSearchUI() {
       const matches = state.searchMatches;
       const count = matches.length;
-      let exactCount = 0;
-      for (const n of matches) {
-        const meta = state.searchMatchMeta.get(n.id);
-        if (meta && meta.isExact) exactCount++;
-      }
-      const contextCount = count - exactCount;
 
       if (count === 0) {
         mobileSearchMeta.textContent = "Žádné shody";
@@ -4205,26 +4176,20 @@
         return;
       }
 
-      if (exactCount > 0 && contextCount > 0) {
-        mobileSearchMeta.textContent = `${exactCount} přesné · ${contextCount} kontext · nejlepší dole`;
-      } else {
-        mobileSearchMeta.textContent = `${count} ${count === 1 ? "shoda" : (count < 5 ? "shody" : "shod")} · nejlepší dole`;
-      }
+      mobileSearchMeta.textContent = `${count} ${count === 1 ? "shoda" : (count < 5 ? "shody" : "shod")} · nejlepší dole`;
 
-      // Reverse order so the highest-ranked exact hits sit right above the thumb / keyboard
+      // Reverse order so the highest-ranked hits sit right above the thumb / keyboard
       const bottomUp = matches.slice().reverse();
       const frag = document.createDocumentFragment();
 
       bottomUp.forEach((n, idx) => {
         const isTopHit = idx === bottomUp.length - 1;
-        const meta = state.searchMatchMeta.get(n.id);
-        const isExact = Boolean(meta && meta.isExact);
         const th = n.theme ? themeMap.get(n.theme) : null;
         const subLabel = n.isFrontier ? "Hranice poznání" : (th ? th.label : "Pojem");
 
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = `m-res-item${isTopHit ? " is-top-hit" : ""}${isExact ? " is-exact" : " is-context"}`;
+        btn.className = `m-res-item${isTopHit ? " is-top-hit" : ""}`;
         btn.style.setProperty("--item-color", n.color);
         btn.innerHTML = `
           <div class="m-res-main">
@@ -4234,10 +4199,7 @@
               <span>${esc(subLabel)}</span>
             </div>
           </div>
-          <div class="m-res-badges">
-            ${exactCount > 0 || contextCount > 0 ? `<span class="m-res-tag${isExact ? " is-exact" : ""}">${isExact ? "PŘESNÁ" : "KONTEXT"}</span>` : ""}
-            ${n.status === "conflict" ? `<span class="conflict-tag">ROZPOR</span>` : ""}
-          </div>
+          ${n.status === "conflict" ? `<div class="m-res-badges"><span class="conflict-tag">ROZPOR</span></div>` : ""}
         `;
         btn.addEventListener("click", () => {
           mobileSearchInput.blur();
@@ -4503,9 +4465,6 @@
         });
       });
 
-      if (!state.searchQuery) {
-        animateCameraTo(node.x, node.y, Math.max(state.cam.scale, state.isMobile ? 0.62 : 0.72));
-      }
       requestRender();
     }
 
@@ -4516,7 +4475,6 @@
       document.body.classList.remove("card-open");
       cardLayer.classList.remove("open");
       cardLayer.setAttribute("aria-hidden", "true");
-
       if (!silent) {
         if (state.searchQuery && !state.isMobile) {
           computeDesktopSearchSlots();
@@ -4527,31 +4485,35 @@
     }
 
     /* =====================================================================
-       External Data Loading, Diagnostic Banner & Folder Modal (Ctrl+O)
+       External Data Loaders (data.json, Drag & Drop JSON, Markdown Folders)
        ===================================================================== */
-    function showLoadError(msg) {
-      loadErrorMsg.innerHTML = msg;
+    function showLoadError(htmlMsg) {
+      loadErrorMsg.innerHTML = htmlMsg;
       loadErrorBanner.classList.add("visible");
     }
 
     function hideLoadError() {
       loadErrorBanner.classList.remove("visible");
+      loadErrorMsg.innerHTML = "";
     }
 
     function openFolderModal() {
       state.folderModalOpen = true;
       folderModalLayer.classList.add("open");
       folderModalLayer.setAttribute("aria-hidden", "false");
+      btnReloadFolder.style.display = state.dirHandle ? "inline-block" : "none";
       folderModalStatus.textContent = "";
     }
 
     function closeFolderModal() {
+      if (!state.folderModalOpen) return;
       state.folderModalOpen = false;
       folderModalLayer.classList.remove("open");
       folderModalLayer.setAttribute("aria-hidden", "true");
     }
 
-    function loadDemoData() {
+    function loadDemoDataset() {
+      hideLoadError();
       loadDataset({
         sourceName: "Základní ukázka",
         themes: DEMO_THEMES,
@@ -4561,224 +4523,320 @@
       });
     }
 
+    function loadJsonText(rawText, fallbackName = "data.json") {
+      const parsed = parseJsonSafe(rawText);
+      if (!parsed || typeof parsed !== "object") {
+        throw new Error("Neplatná struktura JSON souboru.");
+      }
+      if (!parsed.sourceName) parsed.sourceName = fallbackName;
+      hideLoadError();
+      loadDataset(parsed);
+      folderModalStatus.textContent = `Načteno: ${parsed.sourceName} (${activeConcepts.length} pojmů, ${links.length} vazeb).`;
+    }
+
+    /**
+     * Parses a collection of Markdown (.md) notes with optional YAML frontmatter
+     * and [[WikiLinks]] into a graph dataset.
+     */
+    function parseMarkdownEntries(entries, folderLabel = "Složka Markdown") {
+      const concepts = [];
+      const edges = [];
+      const themesByLabel = new Map();
+      const titleToId = new Map();
+      const rawWikiLinks = [];
+
+      entries.forEach(({ path, text }, idx) => {
+        const cleanText = String(text || "").replace(/\r\n/g, "\n");
+        let body = cleanText;
+        const meta = {};
+
+        // Parse optional YAML frontmatter
+        const fmMatch = cleanText.match(/^---\n([\s\S]*?)\n---\n?/);
+        if (fmMatch) {
+          body = cleanText.slice(fmMatch[0].length);
+          const lines = fmMatch[1].split("\n");
+          for (const line of lines) {
+            const m = line.match(/^([a-zA-Z0-9_-]+)\s*:\s*(.*)$/);
+            if (!m) continue;
+            const k = m[1].trim().toLowerCase();
+            let v = m[2].trim();
+            if (v.startsWith("[") && v.endsWith("]")) {
+              meta[k] = v.slice(1, -1).split(",").map(s => s.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
+            } else {
+              meta[k] = v.replace(/^["']|["']$/g, "");
+            }
+          }
+        }
+
+        const fileName = path.split("/").pop().replace(/\.md$/i, "");
+        const h1Match = body.match(/^#\s+(.+)$/m);
+        const title = String(meta.title || (h1Match ? h1Match[1].trim() : fileName));
+        const id = String(meta.id || slugify(title) || `md-${idx}`);
+
+        const folderPart = path.includes("/") ? path.split("/").slice(-2, -1)[0] : "";
+        const themeLabel = String(meta.theme || meta.tema || folderPart || "Poznámky");
+        const themeId = `t-${slugify(themeLabel)}`;
+        if (!themesByLabel.has(themeId)) {
+          themesByLabel.set(themeId, {
+            id: themeId,
+            label: themeLabel,
+            color: THEME_PALETTE[themesByLabel.size % THEME_PALETTE.length]
+          });
+        }
+
+        // Extract [[WikiLinks]] from markdown body
+        const wikiRe = /\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|([^\]]+))?\]\]/g;
+        let wm;
+        while ((wm = wikiRe.exec(body)) !== null) {
+          rawWikiLinks.push({ fromId: id, targetName: wm[1].trim(), why: (wm[2] || "").trim() });
+        }
+
+        const plainBody = body
+          .replace(/^#\s+.+$/m, "")
+          .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")
+          .replace(/\[\[([^\]]+)\]\]/g, "$1")
+          .trim();
+
+        const paragraphs = plainBody.split(/\n{2,}/).map(p => p.trim()).filter(Boolean);
+        const def = String(meta.def || meta.definition || (paragraphs[0] || "").replace(/\s+/g, " "));
+        const facts = [];
+        const bulletRe = /^\s*[-*]\s+(.+)$/gm;
+        let bm;
+        while ((bm = bulletRe.exec(plainBody)) !== null && facts.length < 6) {
+          facts.push(bm[1].trim());
+        }
+
+        const concept = {
+          id,
+          title,
+          en: meta.en ? String(meta.en) : "",
+          aliases: Array.isArray(meta.aliases) ? meta.aliases : (meta.aliases ? [String(meta.aliases)] : []),
+          theme: themeId,
+          predmet: Array.isArray(meta.predmet) ? meta.predmet : (meta.predmet ? [String(meta.predmet)] : [themeLabel]),
+          def,
+          facts,
+          image: meta.image ? String(meta.image) : "",
+          source: path
+        };
+
+        concepts.push(concept);
+        titleToId.set(normalize(title), id);
+        titleToId.set(normalize(fileName), id);
+        titleToId.set(normalize(id), id);
+      });
+
+      for (const lk of rawWikiLinks) {
+        const targetId = titleToId.get(normalize(lk.targetName));
+        if (targetId && targetId !== lk.fromId) {
+          edges.push([lk.fromId, targetId, lk.why]);
+        }
+      }
+
+      if (concepts.length === 0) {
+        throw new Error("Ve složce nebyly nalezeny žádné .md poznámky ani data.json.");
+      }
+
+      return {
+        sourceName: folderLabel,
+        themes: Array.from(themesByLabel.values()),
+        concepts,
+        frontier: [],
+        edges
+      };
+    }
+
+    function registerImageBlob(file, relPath) {
+      const url = URL.createObjectURL(file);
+      if (relPath) customImages.set(relPath, url);
+      customImages.set(file.name, url);
+    }
+
+    async function handleFileList(fileList, label = "Vybrané soubory") {
+      const files = Array.from(fileList || []);
+      if (files.length === 0) return;
+
+      // Register any dropped/picked images for concept cards
+      const jsonFiles = [];
+      const mdFiles = [];
+      for (const f of files) {
+        const rel = f.webkitRelativePath || f.name;
+        if (/\.(png|jpe?g|webp|gif|svg)$/i.test(f.name)) {
+          registerImageBlob(f, rel);
+        } else if (/\.json$/i.test(f.name) && !/embeddings\.json$/i.test(f.name)) {
+          jsonFiles.push(f);
+        } else if (/\.md$/i.test(f.name)) {
+          mdFiles.push(f);
+        }
+      }
+
+      try {
+        if (jsonFiles.length > 0) {
+          const preferred = jsonFiles.find(f => /^data\.json$/i.test(f.name)) || jsonFiles[0];
+          const text = await preferred.text();
+          loadJsonText(text, preferred.name);
+          closeFolderModal();
+          return;
+        }
+        if (mdFiles.length > 0) {
+          const entries = await Promise.all(mdFiles.map(async f => ({
+            path: f.webkitRelativePath || f.name,
+            text: await f.text()
+          })));
+          const dataset = parseMarkdownEntries(entries, label);
+          hideLoadError();
+          loadDataset(dataset);
+          folderModalStatus.textContent = `Načteno ${entries.length} Markdown poznámek.`;
+          closeFolderModal();
+          return;
+        }
+        folderModalStatus.textContent = "Nebyl nalezen žádný podporovaný soubor (.json nebo .md).";
+      } catch (err) {
+        folderModalStatus.textContent = `Chyba načítání: ${err && err.message ? err.message : err}`;
+      }
+    }
+
+    async function collectDirectoryFiles(dirHandle, prefix = "") {
+      const results = [];
+      for await (const entry of dirHandle.values()) {
+        const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+        if (entry.kind === "file") {
+          const file = await entry.getFile();
+          results.push({ file, rel });
+        } else if (entry.kind === "directory" && !entry.name.startsWith(".")) {
+          const nested = await collectDirectoryFiles(entry, rel);
+          results.push(...nested);
+        }
+      }
+      return results;
+    }
+
+    async function loadFromDirectoryHandle(dirHandle) {
+      try {
+        state.dirHandle = dirHandle;
+        btnReloadFolder.style.display = "inline-block";
+        const collected = await collectDirectoryFiles(dirHandle);
+        const jsonEntries = [];
+        const mdEntries = [];
+
+        for (const item of collected) {
+          if (/\.(png|jpe?g|webp|gif|svg)$/i.test(item.file.name)) {
+            registerImageBlob(item.file, item.rel);
+          } else if (/\.json$/i.test(item.file.name) && !/embeddings\.json$/i.test(item.file.name)) {
+            jsonEntries.push(item);
+          } else if (/\.md$/i.test(item.file.name)) {
+            mdEntries.push(item);
+          }
+        }
+
+        if (jsonEntries.length > 0) {
+          const preferred = jsonEntries.find(x => /^data\.json$/i.test(x.file.name)) || jsonEntries[0];
+          const text = await preferred.file.text();
+          loadJsonText(text, `${dirHandle.name} / ${preferred.file.name}`);
+          closeFolderModal();
+          return;
+        }
+        if (mdEntries.length > 0) {
+          const entries = await Promise.all(mdEntries.map(async x => ({
+            path: x.rel,
+            text: await x.file.text()
+          })));
+          const dataset = parseMarkdownEntries(entries, dirHandle.name);
+          hideLoadError();
+          loadDataset(dataset);
+          closeFolderModal();
+          return;
+        }
+        folderModalStatus.textContent = `Ve složce „${dirHandle.name}“ nebyl nalezen žádný .json ani .md soubor.`;
+      } catch (err) {
+        folderModalStatus.textContent = `Chyba čtení složky: ${err && err.message ? err.message : err}`;
+      }
+    }
+
     async function tryAutoloadDataJson() {
       const params = new URLSearchParams(location.search);
-      const benchParam = Number(params.get("benchmark"));
-      if (Number.isFinite(benchParam) && benchParam >= 50) {
-        loadDataset(generateBenchmarkDataset(Math.min(3000, Math.round(benchParam))));
-        return true;
+
+      // Optional stress-test benchmark via ?benchmark=1000
+      const benchParam = params.get("benchmark");
+      if (benchParam) {
+        const count = Math.max(50, Math.min(3000, parseInt(benchParam, 10) || 1000));
+        loadDataset(generateBenchmarkDataset(count));
+        return;
       }
 
-      if (!/^https?:$/i.test(location.protocol)) {
-        return false;
+      const customDataUrl = params.get("data");
+      const isHttp = /^https?:$/i.test(location.protocol);
+      if (!isHttp && !customDataUrl) {
+        loadDemoDataset();
+        return;
       }
 
-      const customData = params.get("data");
-      const baseDir = getBaseDirPath();
-      const targetUrl = customData
-        ? sanitizeUrl(customData)
-        : `${baseDir}data.json`;
-      if (!targetUrl) return false;
+      const targetUrl = customDataUrl
+        ? customDataUrl
+        : `${getBaseDirPath()}data.json?_=${Date.now()}`;
 
-      const sep = targetUrl.includes("?") ? "&" : "?";
       try {
-        const res = await fetch(`${targetUrl}${sep}_=${Date.now()}`, { cache: "no-store" });
+        const res = await fetch(targetUrl, { cache: "no-store" });
         if (!res.ok) {
-          if (res.status !== 404 || customData) {
-            showLoadError(`Nepodařilo se načíst <b>${esc(targetUrl)}</b> (HTTP ${res.status}). Zobrazuji ukázku.`);
+          if (customDataUrl) {
+            showLoadError(`Nepodařilo se načíst <b>${esc(customDataUrl)}</b> (HTTP ${res.status}). Zobrazena ukázka.`);
           }
-          return false;
-        }
-        const text = await res.text();
-        const parsed = parseJsonSafe(text);
-        loadDataset(parsed);
-        hideLoadError();
-        return true;
-      } catch (err) {
-        const msg = err && err.message ? err.message : String(err);
-        showLoadError(`Chyba při načítání <b>${esc(targetUrl)}</b>: ${esc(msg)}`);
-        return false;
-      }
-    }
-
-    async function loadJsonFile(file) {
-      try {
-        const text = await file.text();
-        const parsed = parseJsonSafe(text);
-        if (!parsed.sourceName) parsed.sourceName = file.name;
-        loadDataset(parsed);
-        hideLoadError();
-        folderModalStatus.textContent = `Načteno: ${file.name} (${activeConcepts.length} pojmů)`;
-        closeFolderModal();
-      } catch (err) {
-        const msg = err && err.message ? err.message : String(err);
-        folderModalStatus.textContent = `Chyba JSON (${file.name}): ${msg}`;
-        openFolderModal();
-      }
-    }
-
-    async function parseMarkdownAndImages(files) {
-      try {
-        // Release previous object URLs
-        for (const url of customImages.values()) {
-          try { URL.revokeObjectURL(url); } catch (_) {}
-        }
-        customImages.clear();
-
-        // Register any image assets first
-        let jsonCandidate = null;
-        const mdFiles = [];
-        for (const f of files) {
-          const rel = f.webkitRelativePath || f.name;
-          if (/\.json$/i.test(f.name) && (!jsonCandidate || /data\.json$/i.test(f.name))) {
-            jsonCandidate = f;
-          } else if (/\.(png|jpe?g|webp|gif|svg)$/i.test(f.name)) {
-            const objUrl = URL.createObjectURL(f);
-            customImages.set(f.name, objUrl);
-            customImages.set(rel, objUrl);
-          } else if (/\.md$/i.test(f.name)) {
-            mdFiles.push(f);
-          }
-        }
-
-        if (jsonCandidate && mdFiles.length === 0) {
-          await loadJsonFile(jsonCandidate);
+          loadDemoDataset();
           return;
         }
-
-        if (mdFiles.length === 0) {
-          folderModalStatus.textContent = "Ve vybrané složce nebyly nalezeny žádné soubory .md ani .json.";
-          openFolderModal();
-          return;
-        }
-
-        const concepts = [];
-        const titleToId = new Map();
-        const rawWikilinks = [];
-
-        for (const f of mdFiles) {
-          const raw = await f.text();
-          let body = raw;
-          const meta = {};
-          const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
-          if (fmMatch) {
-            body = raw.slice(fmMatch[0].length);
-            fmMatch[1].split(/\r?\n/).forEach(line => {
-              const m = line.match(/^([a-zA-Z0-9_-]+)\s*:\s*(.+)$/);
-              if (m) meta[m[1].toLowerCase()] = m[2].trim().replace(/^["']|["']$/g, "");
-            });
-          }
-
-          const baseName = f.name.replace(/\.md$/i, "");
-          const h1 = body.match(/^#\s+(.+)$/m);
-          const title = meta.title || (h1 ? h1[1].trim() : baseName);
-          const id = slugify(meta.id || baseName);
-          const rel = f.webkitRelativePath || f.name;
-          const folderParts = rel.split("/").filter(Boolean);
-          const theme = meta.theme || (folderParts.length > 2 ? slugify(folderParts[folderParts.length - 2]) : "t-poznamky");
-
-          // Extract [[wikilinks]]
-          const wikiRe = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
-          let wm;
-          while ((wm = wikiRe.exec(body)) !== null) {
-            rawWikilinks.push([id, wm[1].trim(), wm[2] ? wm[2].trim() : ""]);
-          }
-
-          const cleanLines = body
-            .replace(/^#\s+.+$/m, "")
-            .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target, alias) => alias || target)
-            .split(/\r?\n/)
-            .map(l => l.trim())
-            .filter(Boolean);
-
-          const def = meta.def || cleanLines.find(l => !l.startsWith("-") && !l.startsWith("*") && !l.startsWith("!")) || "";
-          const facts = cleanLines
-            .filter(l => /^[-*]\s+/.test(l))
-            .map(l => l.replace(/^[-*]\s+/, "").trim())
-            .slice(0, 8);
-
-          const imgMatch = body.match(/!\[\[([^\]]+)\]\]|!\[[^\]]*\]\(([^)]+)\)/);
-          const image = meta.image || (imgMatch ? (imgMatch[1] || imgMatch[2]).trim() : "");
-
-          concepts.push({
-            id,
-            title,
-            en: meta.en || "",
-            theme,
-            predmet: meta.predmet ? meta.predmet.split(/[,;]/).map(s => s.trim()).filter(Boolean) : ["poznámky"],
-            def,
-            facts,
-            image,
-            source: rel
-          });
-          titleToId.set(normalize(title), id);
-          titleToId.set(normalize(baseName), id);
-        }
-
-        const edges = [];
-        for (const [srcId, targetRaw, why] of rawWikilinks) {
-          const targetId = titleToId.get(normalize(targetRaw)) || slugify(targetRaw);
-          if (targetId && targetId !== srcId) {
-            edges.push([srcId, targetId, why]);
-          }
-        }
-
-        const rootName = (mdFiles[0].webkitRelativePath || "Lokální složka").split("/")[0] || "Lokální složka";
-        loadDataset({
-          sourceName: rootName,
-          themes: [],
-          concepts,
-          frontier: [],
-          edges
-        });
-        hideLoadError();
-        closeFolderModal();
+        const txt = await res.text();
+        loadJsonText(txt, customDataUrl || "data.json");
       } catch (err) {
-        const msg = err && err.message ? err.message : String(err);
-        folderModalStatus.textContent = `Chyba při čtení složky: ${msg}`;
-        openFolderModal();
+        if (customDataUrl) {
+          showLoadError(`Chyba načtení <b>${esc(customDataUrl)}</b>: ${esc(err && err.message ? err.message : String(err))}`);
+        } else if (err instanceof SyntaxError) {
+          showLoadError(`Soubor <b>data.json</b> obsahuje syntaktickou chybu: ${esc(err.message)}`);
+        }
+        loadDemoDataset();
       }
     }
 
     /* =====================================================================
-       Responsive Mobile Mode, Visual Viewport & Main Animation Loop
+       Responsive Mobile Mode & Visual Viewport (Software Keyboard) Tracking
        ===================================================================== */
     function detectMobileMode() {
-      const w = window.innerWidth || document.documentElement.clientWidth || 1200;
       const coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
-      const nextMobile = w <= 820 || (coarse && w <= 1024);
-      if (nextMobile !== state.isMobile) {
-        state.isMobile = nextMobile;
-        document.body.classList.toggle("mobile-mode", nextMobile);
-        if (state.searchQuery) {
-          if (nextMobile) {
-            state.searchSlots.clear();
-            searchLabelsContainer.innerHTML = "";
-            renderMobileSearchUI();
-          } else {
-            renderDesktopSearchUI();
-          }
+      const narrow = window.innerWidth <= 820;
+      const nextMobile = Boolean(coarse || narrow);
+      const changed = nextMobile !== state.isMobile;
+      state.isMobile = nextMobile;
+      document.body.classList.toggle("mobile-mode", nextMobile);
+
+      if (changed && state.searchQuery) {
+        if (nextMobile) {
+          state.searchSlots.clear();
+          searchLabelsContainer.innerHTML = "";
+          state.searchAnimActive = true;
+          renderMobileSearchUI();
+        } else {
+          mobileSearchListInner.innerHTML = "";
+          renderDesktopSearchUI();
         }
         requestRender();
-      } else {
-        document.body.classList.toggle("mobile-mode", state.isMobile);
       }
     }
 
     function updateVisualViewport() {
       const vv = window.visualViewport;
-      if (!vv) {
-        document.documentElement.style.setProperty("--vv-height", "100dvh");
+      if (vv) {
+        document.documentElement.style.setProperty("--vv-height", `${Math.round(vv.height)}px`);
+        document.documentElement.style.setProperty("--vv-top", `${Math.round(vv.offsetTop)}px`);
+        const kbOpen = window.innerHeight - vv.height > 120;
+        document.body.classList.toggle("keyboard-open", kbOpen);
+      } else {
+        document.documentElement.style.setProperty("--vv-height", `${window.innerHeight}px`);
         document.documentElement.style.setProperty("--vv-top", "0px");
         document.body.classList.remove("keyboard-open");
-        return;
       }
-      document.documentElement.style.setProperty("--vv-height", `${Math.round(vv.height)}px`);
-      document.documentElement.style.setProperty("--vv-top", `${Math.round(vv.offsetTop)}px`);
-      const layoutH = window.innerHeight || document.documentElement.clientHeight || vv.height;
-      document.body.classList.toggle("keyboard-open", layoutH - vv.height > 120);
     }
 
+    /* =====================================================================
+       Main Animation, Physics & Smooth Search-Oval Loop
+       ===================================================================== */
     function requestRender() {
       state.needsRender = true;
       if (!state.rafId) {
@@ -4787,206 +4845,208 @@
     }
 
     function mainLoop(now) {
-      state.rafId = null;
-      const dt = state.lastLoopTime
-        ? Math.min(1.5, Math.max(0.35, (now - state.lastLoopTime) / 16.667))
-        : 1.0;
+      const rawDt = state.lastLoopTime ? (now - state.lastLoopTime) / 16.6667 : 1;
       state.lastLoopTime = now;
+      const dt = Math.max(0.45, Math.min(1.65, rawDt));
 
-      let keepRunning = false;
+      let didUpdate = false;
+      let needsContinue = false;
 
-      if (state.simAlpha > 0.008 || state.simAlphaTarget > 0 || state.draggedNode || now < state.simHoldUntil) {
+      // 1. Live Physics Simulation (smooth dt-normalized step + clean equilibrium settle)
+      if (state.simAlpha > 0.01 || state.draggedNode || now < state.simHoldUntil) {
         if (state.draggedNode) {
-          state.simAlpha += (state.simAlphaTarget - state.simAlpha) * Math.min(1, 0.22 * dt);
-        } else if (now >= state.simHoldUntil) {
-          state.simAlpha *= Math.pow(0.955, dt);
+          state.simAlpha = Math.max(state.simAlpha, 0.36);
+          state.simCalmFrames = 0;
+        } else {
+          state.simAlpha += (state.simAlphaTarget - state.simAlpha) * (1 - Math.pow(0.955, dt));
         }
-        const maxDisp = stepPhysics(Math.max(0.04, state.simAlpha), dt, 2, 0.65);
-        state.needsRender = true;
 
-        if (!state.draggedNode && maxDisp < 0.025 && now >= state.simHoldUntil) {
-          state.simCalmFrames++;
-          if (state.simCalmFrames >= 10) {
-            state.simAlpha = 0;
-            state.simHoldUntil = 0;
-            state.simCalmFrames = 0;
+        const maxDisp = stepPhysics(Math.max(0.08, state.simAlpha), dt, 2, 0.65);
+        didUpdate = true;
+
+        if (!state.draggedNode && now >= state.simHoldUntil) {
+          if (maxDisp < 0.035) {
+            state.simCalmFrames++;
+            if (state.simCalmFrames >= 10 || state.simAlpha < 0.012) {
+              for (let i = 0; i < nodes.length; i++) {
+                nodes[i].vx = 0;
+                nodes[i].vy = 0;
+              }
+              state.simAlpha = 0;
+              state.simCalmFrames = 0;
+            } else {
+              needsContinue = true;
+            }
           } else {
-            keepRunning = true;
+            state.simCalmFrames = 0;
+            needsContinue = true;
           }
         } else {
-          state.simCalmFrames = 0;
-          if (state.simAlpha > 0.008 || state.simAlphaTarget > 0 || state.draggedNode || now < state.simHoldUntil) {
-            keepRunning = true;
-          }
+          needsContinue = true;
         }
       }
 
-      // Smoothly animate pulled-out search nodes with damped spring motion to/from the Search Oval
-      if (state.searchAnimActive) {
-        const desktopSearchVisible = Boolean(state.searchQuery) && !state.isMobile && !state.openCardId;
-        let stillMoving = false;
-        const snapEps = 0.35 / Math.max(0.25, state.cam.scale);
-        const velEps = 0.08 / Math.max(0.25, state.cam.scale);
-
-        for (let i = 0; i < nodes.length; i++) {
-          const n = nodes[i];
-          if (!n._pullActive) continue;
-
-          let tx = n.x;
-          let ty = n.y;
-          let targetT = 0;
-          let returning = true;
-
-          if (desktopSearchVisible && state.searchSlots.has(n.id)) {
-            const slot = state.searchSlots.get(n.id);
-            const tw = screenToWorld(slot.sx, slot.sy);
-            tx = tw.x;
-            ty = tw.y;
-            targetT = 1;
-            returning = false;
-          }
-
-          const dx = tx - n.dispX;
-          const dy = ty - n.dispY;
-          const dist = Math.sqrt(dx * dx + dy * dy);
-
-          // Critically-damped smooth spring feel for gliding into oval & retracting home
-          const stiff = (returning ? 0.14 : 0.17) * dt;
-          const damp = Math.pow(returning ? 0.66 : 0.64, dt);
-          n.dispVx = (n.dispVx + dx * stiff) * damp;
-          n.dispVy = (n.dispVy + dy * stiff) * damp;
-          n.dispX += n.dispVx * dt;
-          n.dispY += n.dispVy * dt;
-          n._pullT += (targetT - n._pullT) * Math.min(1, (returning ? 0.16 : 0.20) * dt);
-
-          const spd = Math.sqrt(n.dispVx * n.dispVx + n.dispVy * n.dispVy);
-          if (dist < snapEps && spd < velEps && Math.abs(targetT - n._pullT) < 0.01) {
-            n.dispX = tx;
-            n.dispY = ty;
-            n.dispVx = 0;
-            n.dispVy = 0;
-            n._pullT = targetT;
-            if (returning) n._pullActive = false;
-          } else {
-            stillMoving = true;
-          }
-        }
-
-        state.needsRender = true;
-        if (stillMoving) {
-          keepRunning = true;
-        } else if (!desktopSearchVisible) {
-          state.searchAnimActive = false;
-        }
-      }
-
+      // 2. Smooth Camera Interpolation
       if (state.cameraAnimActive && state.camTarget) {
-        const lerp = Math.min(1, 0.16 * dt);
+        const k = 1 - Math.pow(0.82, dt);
         const dx = state.camTarget.x - state.cam.x;
         const dy = state.camTarget.y - state.cam.y;
         const ds = state.camTarget.scale - state.cam.scale;
-        state.cam.x += dx * lerp;
-        state.cam.y += dy * lerp;
-        state.cam.scale += ds * lerp;
-        state.needsRender = true;
+        state.cam.x += dx * k;
+        state.cam.y += dy * k;
+        state.cam.scale += ds * k;
+        didUpdate = true;
 
-        if (Math.abs(dx) < 0.4 && Math.abs(dy) < 0.4 && Math.abs(ds) < 0.002) {
+        if (Math.hypot(dx, dy) < 0.4 && Math.abs(ds) < 0.0008) {
           state.cam.x = state.camTarget.x;
           state.cam.y = state.camTarget.y;
           state.cam.scale = state.camTarget.scale;
-          state.cameraAnimActive = false;
           state.camTarget = null;
+          state.cameraAnimActive = false;
         } else {
-          keepRunning = true;
+          needsContinue = true;
         }
       }
 
-      if (state.needsRender) {
+      // 3. Smooth Damped-Spring Search Oval Animation (Pull Out & Glide Home)
+      if (state.searchAnimActive) {
+        let anyMoving = false;
+        const isDesktopSearch = Boolean(state.searchQuery) && !state.isMobile && !state.openCardId;
+        const kSpring = 0.24 * dt;
+        const kDamp = Math.pow(0.66, dt);
+        const kPullT = 1 - Math.pow(0.80, dt);
+        const epsPos = 0.3 / Math.max(0.2, state.cam.scale);
+        const epsVel = 0.18 / Math.max(0.2, state.cam.scale);
+
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          const slot = isDesktopSearch ? state.searchSlots.get(n.id) : null;
+          if (!n._pullActive && !slot) continue;
+
+          if (slot) {
+            const targetW = screenToWorld(slot.sx, slot.sy);
+            const dx = targetW.x - n.dispX;
+            const dy = targetW.y - n.dispY;
+            n.dispVx = (n.dispVx + dx * kSpring) * kDamp;
+            n.dispVy = (n.dispVy + dy * kSpring) * kDamp;
+            n.dispX += n.dispVx * dt;
+            n.dispY += n.dispVy * dt;
+            n._pullT += (1 - n._pullT) * kPullT;
+
+            if (
+              Math.hypot(dx, dy) > epsPos ||
+              Math.hypot(n.dispVx, n.dispVy) > epsVel ||
+              Math.abs(1 - n._pullT) > 0.01
+            ) {
+              anyMoving = true;
+            } else {
+              n.dispX = targetW.x;
+              n.dispY = targetW.y;
+              n.dispVx = 0;
+              n.dispVy = 0;
+              n._pullT = 1;
+            }
+          } else {
+            const dx = n.x - n.dispX;
+            const dy = n.y - n.dispY;
+            n.dispVx = (n.dispVx + dx * kSpring) * kDamp;
+            n.dispVy = (n.dispVy + dy * kSpring) * kDamp;
+            n.dispX += n.dispVx * dt;
+            n.dispY += n.dispVy * dt;
+            n._pullT += (0 - n._pullT) * kPullT;
+
+            if (
+              Math.hypot(dx, dy) > epsPos ||
+              Math.hypot(n.dispVx, n.dispVy) > epsVel ||
+              n._pullT > 0.015
+            ) {
+              anyMoving = true;
+            } else {
+              n.dispX = n.x;
+              n.dispY = n.y;
+              n.dispVx = 0;
+              n.dispVy = 0;
+              n._pullT = 0;
+              n._pullActive = false;
+            }
+          }
+        }
+
+        state.searchAnimActive = anyMoving;
+        didUpdate = true;
+        if (anyMoving) needsContinue = true;
+      }
+
+      if (didUpdate || state.needsRender) {
         state.needsRender = false;
         renderGraph();
       }
 
-      if (keepRunning) {
+      if (needsContinue || state.needsRender || state.simAlpha > 0.01 || state.cameraAnimActive || state.searchAnimActive || state.draggedNode) {
         state.rafId = requestAnimationFrame(mainLoop);
       } else {
+        state.rafId = null;
         state.lastLoopTime = 0;
       }
     }
 
     /* =====================================================================
-       Event Wiring (Mouse, Touch, Pinch, Keyboard Search, Drag-Drop)
+       Pointer, Touch, Keyboard, Search & Drag-Drop Event Bindings
        ===================================================================== */
+    function wakePhysics(alpha = 0.42, holdMs = 850) {
+      state.simAlpha = Math.max(state.simAlpha, alpha);
+      state.simHoldUntil = Math.max(state.simHoldUntil, performance.now() + holdMs);
+      state.simCalmFrames = 0;
+      requestRender();
+    }
+
     function bindEvents() {
-      let wheelBoundTimer = null;
-
-      window.addEventListener("resize", () => {
-        detectMobileMode();
-        updateVisualViewport();
-        resizeCanvases();
-        if (state.searchQuery && !state.isMobile && !state.openCardId) {
-          computeDesktopSearchSlots();
-        }
-        ensureCameraInBounds(false);
-      });
-
-      if (window.visualViewport) {
-        window.visualViewport.addEventListener("resize", () => {
-          updateVisualViewport();
-          resizeCanvases();
-        });
-        window.visualViewport.addEventListener("scroll", updateVisualViewport);
-      }
-
-      let pointerDown = false;
-      let draggingPan = false;
-      let lastX = 0, lastY = 0;
-      let movedDist = 0;
-      let lastTouchTime = 0;
+      // --- Mouse interaction on edgesCanvas ---
+      let isMousePanning = false;
+      let pointerDownX = 0;
+      let pointerDownY = 0;
+      let lastMouseX = 0;
+      let lastMouseY = 0;
+      let mouseMoved = false;
 
       edgesCanvas.addEventListener("mousedown", ev => {
-        if (Date.now() - lastTouchTime < 500) return;
-        if (ev.button !== 0) return;
-        pointerDown = true;
-        state.isPointerInteracting = true;
-        lastX = ev.clientX;
-        lastY = ev.clientY;
-        movedDist = 0;
-        state.cameraAnimActive = false;
+        if (ev.button !== 0 || state.openCardId || state.folderModalOpen) return;
         state.camTarget = null;
+        state.cameraAnimActive = false;
+        state.isPointerInteracting = true;
+        pointerDownX = lastMouseX = ev.clientX;
+        pointerDownY = lastMouseY = ev.clientY;
+        mouseMoved = false;
 
-        const hit = findNodeAtScreen(ev.clientX, ev.clientY);
-        if (hit && !state.searchQuery) {
-          // Wait until mouse actually moves before promoting to drag (plain click never shocks physics!)
-          state.pendingDragNode = hit;
+        const hit = findNodeAtScreen(ev.clientX, ev.clientY, 0);
+        if (hit) {
+          if (state.searchQuery && !state.isMobile) {
+            // During desktop search, clicking a pulled dot opens it without dragging the underlying graph
+            state.pendingDragNode = hit;
+          } else {
+            state.pendingDragNode = hit;
+          }
         } else {
-          state.pendingDragNode = null;
-          draggingPan = true;
+          isMousePanning = true;
           edgesCanvas.classList.add("panning");
         }
       });
 
       window.addEventListener("mousemove", ev => {
-        if (Date.now() - lastTouchTime < 500) return;
-        if (pointerDown) {
-          const dx = ev.clientX - lastX;
-          const dy = ev.clientY - lastY;
-          movedDist += Math.hypot(dx, dy);
-          lastX = ev.clientX;
-          lastY = ev.clientY;
+        if (state.openCardId || state.folderModalOpen) return;
 
-          if (state.pendingDragNode && movedDist >= 4) {
-            state.draggedNode = state.pendingDragNode;
-            state.pendingDragNode = null;
-            state.hoveredNode = null;
-            edgesCanvas.classList.remove("pointer");
-            edgesCanvas.classList.add("panning");
-            // Keep smooth elastic physics active while dragging
-            state.simAlphaTarget = 0.58;
-            state.simAlpha = Math.max(state.simAlpha, 0.35);
-            state.simHoldUntil = performance.now() + 1400;
-            state.simCalmFrames = 0;
+        const isDesktopSearch = Boolean(state.searchQuery) && !state.isMobile;
+
+        if (state.pendingDragNode || state.draggedNode) {
+          const distFromDown = Math.hypot(ev.clientX - pointerDownX, ev.clientY - pointerDownY);
+          if (!state.draggedNode && distFromDown > 5) {
+            mouseMoved = true;
+            if (!isDesktopSearch) {
+              state.draggedNode = state.pendingDragNode;
+              state.pendingDragNode = null;
+              wakePhysics(0.45, 900);
+            }
           }
-
           if (state.draggedNode) {
             const rect = edgesCanvas.getBoundingClientRect();
             const w = screenToWorld(ev.clientX - rect.left, ev.clientY - rect.top);
@@ -4998,262 +5058,261 @@
               state.draggedNode.x = w.x;
               state.draggedNode.y = w.y;
             }
-            state.simAlphaTarget = 0.58;
-            state.simHoldUntil = performance.now() + 1400;
-            state.simCalmFrames = 0;
-            requestRender();
-          } else if (draggingPan) {
-            state.cam.x -= dx / state.cam.scale;
-            state.cam.y -= dy / state.cam.scale;
-            clampCameraOverscroll();
-            if (state.searchQuery && !state.isMobile && !state.openCardId) {
-              state.searchAnimActive = true;
-            }
-            requestRender();
+            state.draggedNode.vx = 0;
+            state.draggedNode.vy = 0;
+            wakePhysics(0.36, 750);
           }
+          lastMouseX = ev.clientX;
+          lastMouseY = ev.clientY;
           return;
         }
 
-        if (state.isMobile || state.openCardId || state.folderModalOpen) {
-          if (state.hoveredNode || state.searchHoveredId) {
-            state.hoveredNode = null;
-            state.searchHoveredId = null;
-            edgesCanvas.classList.remove("pointer");
-            requestRender();
+        if (isMousePanning) {
+          const dx = ev.clientX - lastMouseX;
+          const dy = ev.clientY - lastMouseY;
+          if (Math.hypot(ev.clientX - pointerDownX, ev.clientY - pointerDownY) > 4) {
+            mouseMoved = true;
           }
+          state.cam.x -= dx / state.cam.scale;
+          state.cam.y -= dy / state.cam.scale;
+          clampCameraOverscroll();
+          lastMouseX = ev.clientX;
+          lastMouseY = ev.clientY;
+          if (isDesktopSearch) {
+            state.searchAnimActive = true;
+          }
+          requestRender();
           return;
         }
 
-        if (state.searchQuery) {
-          if (state.hoveredNode) state.hoveredNode = null;
-          const hit = findNodeAtScreen(ev.clientX, ev.clientY);
+        // Hover hit-testing
+        const hit = findNodeAtScreen(ev.clientX, ev.clientY, 0);
+        if (isDesktopSearch) {
           const nextHoverId = (hit && state.searchSlots.has(hit.id)) ? hit.id : null;
-          if (nextHoverId !== state.searchHoveredId) {
+          if (state.searchHoveredId !== nextHoverId) {
             state.searchHoveredId = nextHoverId;
-            edgesCanvas.classList.toggle("pointer", !!nextHoverId);
             requestRender();
           }
+          edgesCanvas.classList.toggle("pointer", Boolean(nextHoverId));
+        } else {
+          if (state.hoveredNode !== hit) {
+            state.hoveredNode = hit;
+            requestRender();
+          }
+          edgesCanvas.classList.toggle("pointer", Boolean(hit));
+        }
+      });
+
+      window.addEventListener("mouseup", () => {
+        const isDesktopSearch = Boolean(state.searchQuery) && !state.isMobile;
+        if (state.pendingDragNode && !mouseMoved) {
+          const clicked = state.pendingDragNode;
+          state.pendingDragNode = null;
+          state.isPointerInteracting = false;
+          openConceptCard(clicked.id);
           return;
         }
-
-        const hit = findNodeAtScreen(ev.clientX, ev.clientY);
-        if (hit !== state.hoveredNode) {
-          state.hoveredNode = hit;
-          edgesCanvas.classList.toggle("pointer", !!hit);
-          requestRender();
-        }
-      });
-
-      window.addEventListener("mouseup", ev => {
-        if (Date.now() - lastTouchTime < 500) return;
-        if (!pointerDown) return;
-        const wasClick = movedDist < 6;
-        const wasPanning = draggingPan;
-        const pending = state.pendingDragNode;
-        const dragged = state.draggedNode;
-        pointerDown = false;
-        state.isPointerInteracting = false;
-        draggingPan = false;
-        state.pendingDragNode = null;
-        state.draggedNode = null;
-        edgesCanvas.classList.remove("panning");
-
-        if (dragged) {
-          // Smoothly glide back into equilibrium after release
-          state.simAlphaTarget = 0;
-          state.simAlpha = Math.max(state.simAlpha, 0.48);
-          state.simHoldUntil = performance.now() + 900;
-          state.simCalmFrames = 0;
-          requestRender();
-        }
-
-        if (wasClick) {
-          if (pending) {
-            openConceptCard(pending.id);
-          } else if (state.searchQuery && !state.isMobile) {
-            const hit = findNodeAtScreen(ev.clientX, ev.clientY);
-            if (hit && state.searchSlots.has(hit.id)) {
-              openConceptCard(hit.id);
-            } else {
-              clearSearch();
-            }
-          } else if (!dragged) {
-            const hit = findNodeAtScreen(ev.clientX, ev.clientY);
-            if (hit) openConceptCard(hit.id);
-          }
-        } else if (wasPanning) {
-          ensureCameraInBounds(true);
-        }
-      });
-
-      window.addEventListener("blur", () => {
         if (state.draggedNode) {
-          state.simAlphaTarget = 0;
-          state.simAlpha = Math.max(state.simAlpha, 0.45);
-          state.simHoldUntil = performance.now() + 800;
-          state.simCalmFrames = 0;
-          requestRender();
+          state.draggedNode = null;
+          wakePhysics(0.32, 950);
         }
-        const wasPanning = draggingPan;
-        pointerDown = false;
-        state.isPointerInteracting = false;
-        draggingPan = false;
+        if (isMousePanning) {
+          isMousePanning = false;
+          edgesCanvas.classList.remove("panning");
+          if (!mouseMoved && isDesktopSearch) {
+            clearSearch();
+          } else {
+            ensureCameraInBounds(true);
+          }
+        }
         state.pendingDragNode = null;
-        state.draggedNode = null;
-        edgesCanvas.classList.remove("panning");
-        if (wasPanning) ensureCameraInBounds(true);
+        state.isPointerInteracting = false;
       });
 
+      edgesCanvas.addEventListener("dblclick", ev => {
+        if (state.openCardId || state.folderModalOpen || state.searchQuery) return;
+        const hit = findNodeAtScreen(ev.clientX, ev.clientY, 0);
+        if (!hit) {
+          fitCameraToGraph(true);
+        }
+      });
+
+      // Smooth cursor-centered wheel zoom
       edgesCanvas.addEventListener("wheel", ev => {
+        if (state.openCardId || state.folderModalOpen) return;
         ev.preventDefault();
-        state.cameraAnimActive = false;
         state.camTarget = null;
+        state.cameraAnimActive = false;
+
         const rect = edgesCanvas.getBoundingClientRect();
         const sx = ev.clientX - rect.left;
         const sy = ev.clientY - rect.top;
-        const factor = Math.exp(-ev.deltaY * 0.0014);
-        const newScale = Math.max(0.06, Math.min(4.5, state.cam.scale * factor));
         const before = screenToWorld(sx, sy);
-        state.cam.scale = newScale;
+
+        const zoomFactor = Math.exp(-ev.deltaY * 0.0014);
+        const nextScale = Math.max(0.08, Math.min(4.0, state.cam.scale * zoomFactor));
+        state.cam.scale = nextScale;
+
         const after = screenToWorld(sx, sy);
         state.cam.x += before.x - after.x;
         state.cam.y += before.y - after.y;
         clampCameraOverscroll();
-        if (state.searchQuery && !state.isMobile && !state.openCardId) {
+
+        if (state.searchQuery && !state.isMobile) {
           state.searchAnimActive = true;
         }
         requestRender();
-
-        clearTimeout(wheelBoundTimer);
-        wheelBoundTimer = setTimeout(() => ensureCameraInBounds(true), 180);
       }, { passive: false });
 
-      let touchState = {
-        mode: "none",
-        lastX: 0, lastY: 0,
-        startX: 0, startY: 0,
-        startTime: 0,
-        maxDist: 0,
-        dist: 0, midX: 0, midY: 0
-      };
+      // --- Touch gestures on edgesCanvas (1-finger pan/drag/tap, 2-finger pinch-zoom) ---
+      let touchMode = "none"; // none | pan | drag | pinch
+      let touchStartX = 0;
+      let touchStartY = 0;
+      let touchLastX = 0;
+      let touchLastY = 0;
+      let touchMoved = false;
+      let pinchStartDist = 0;
+      let pinchStartScale = 1;
+      let pinchWorldCenter = null;
+      let lastTapTime = 0;
 
       edgesCanvas.addEventListener("touchstart", ev => {
-        lastTouchTime = Date.now();
         if (state.openCardId || state.folderModalOpen) return;
-        state.isPointerInteracting = true;
-        if (document.activeElement === mobileSearchInput) {
-          mobileSearchInput.blur();
-        }
-        state.cameraAnimActive = false;
-        state.camTarget = null;
-
         if (ev.touches.length === 1) {
           const t = ev.touches[0];
-          touchState = {
-            mode: "pan",
-            lastX: t.clientX, lastY: t.clientY,
-            startX: t.clientX, startY: t.clientY,
-            startTime: Date.now(),
-            maxDist: 0,
-            dist: 0, midX: 0, midY: 0
-          };
+          state.camTarget = null;
+          state.cameraAnimActive = false;
+          state.isPointerInteracting = true;
+          touchStartX = touchLastX = t.clientX;
+          touchStartY = touchLastY = t.clientY;
+          touchMoved = false;
+
+          const hit = findNodeAtScreen(t.clientX, t.clientY, 8);
+          if (hit) {
+            state.pendingDragNode = hit;
+            touchMode = "drag";
+          } else {
+            state.pendingDragNode = null;
+            touchMode = "pan";
+          }
         } else if (ev.touches.length === 2) {
-          const a = ev.touches[0], b = ev.touches[1];
-          touchState = {
-            mode: "pinch",
-            dist: Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY) || 1,
-            midX: (a.clientX + b.clientX) * 0.5,
-            midY: (a.clientY + b.clientY) * 0.5,
-            lastX: 0, lastY: 0, startX: 0, startY: 0,
-            startTime: 0, maxDist: 999
-          };
+          ev.preventDefault();
+          state.pendingDragNode = null;
+          state.draggedNode = null;
+          state.camTarget = null;
+          state.cameraAnimActive = false;
+          state.isPointerInteracting = true;
+          touchMode = "pinch";
+          touchMoved = true;
+
+          const t0 = ev.touches[0];
+          const t1 = ev.touches[1];
+          pinchStartDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY) || 1;
+          pinchStartScale = state.cam.scale;
+          const rect = edgesCanvas.getBoundingClientRect();
+          const midX = (t0.clientX + t1.clientX) * 0.5 - rect.left;
+          const midY = (t0.clientY + t1.clientY) * 0.5 - rect.top;
+          pinchWorldCenter = screenToWorld(midX, midY);
         }
-      }, { passive: true });
+      }, { passive: false });
 
       edgesCanvas.addEventListener("touchmove", ev => {
-        lastTouchTime = Date.now();
-        if (touchState.mode === "none") return;
+        if (state.openCardId || state.folderModalOpen) return;
         ev.preventDefault();
 
-        if (touchState.mode === "pan" && ev.touches.length === 1) {
-          const t = ev.touches[0];
-          const dx = t.clientX - touchState.lastX;
-          const dy = t.clientY - touchState.lastY;
-          const distFromStart = Math.hypot(t.clientX - touchState.startX, t.clientY - touchState.startY);
-          if (distFromStart > touchState.maxDist) touchState.maxDist = distFromStart;
-          touchState.lastX = t.clientX;
-          touchState.lastY = t.clientY;
+        if (touchMode === "pinch" && ev.touches.length === 2 && pinchWorldCenter) {
+          const t0 = ev.touches[0];
+          const t1 = ev.touches[1];
+          const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY) || 1;
+          const nextScale = Math.max(0.08, Math.min(4.0, pinchStartScale * (dist / pinchStartDist)));
+          state.cam.scale = nextScale;
+
+          const rect = edgesCanvas.getBoundingClientRect();
+          const midX = (t0.clientX + t1.clientX) * 0.5 - rect.left;
+          const midY = (t0.clientY + t1.clientY) * 0.5 - rect.top;
+          state.cam.x = pinchWorldCenter.x - (midX - viewW * 0.5) / nextScale;
+          state.cam.y = pinchWorldCenter.y - (midY - viewH * 0.5) / nextScale;
+          clampCameraOverscroll();
+          requestRender();
+          return;
+        }
+
+        if (ev.touches.length !== 1) return;
+        const t = ev.touches[0];
+        const moveDist = Math.hypot(t.clientX - touchStartX, t.clientY - touchStartY);
+
+        if (touchMode === "drag") {
+          if (!state.draggedNode && moveDist > 8) {
+            touchMoved = true;
+            state.draggedNode = state.pendingDragNode;
+            state.pendingDragNode = null;
+            wakePhysics(0.45, 900);
+          }
+          if (state.draggedNode) {
+            const rect = edgesCanvas.getBoundingClientRect();
+            const w = screenToWorld(t.clientX - rect.left, t.clientY - rect.top);
+            if (state.draggedNode.isFrontier) {
+              const ang = Math.atan2(w.y - coreCy, w.x - coreCx);
+              state.draggedNode.x = coreCx + Math.cos(ang) * coreRadius;
+              state.draggedNode.y = coreCy + Math.sin(ang) * coreRadius;
+            } else {
+              state.draggedNode.x = w.x;
+              state.draggedNode.y = w.y;
+            }
+            state.draggedNode.vx = 0;
+            state.draggedNode.vy = 0;
+            wakePhysics(0.36, 750);
+          }
+        } else if (touchMode === "pan") {
+          if (moveDist > 6) touchMoved = true;
+          const dx = t.clientX - touchLastX;
+          const dy = t.clientY - touchLastY;
           state.cam.x -= dx / state.cam.scale;
           state.cam.y -= dy / state.cam.scale;
           clampCameraOverscroll();
           requestRender();
-        } else if (touchState.mode === "pinch" && ev.touches.length === 2) {
-          const rect = edgesCanvas.getBoundingClientRect();
-          const a = ev.touches[0], b = ev.touches[1];
-          const newDist = Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY) || 1;
-          const midX = (a.clientX + b.clientX) * 0.5;
-          const midY = (a.clientY + b.clientY) * 0.5;
-          const before = screenToWorld(midX - rect.left, midY - rect.top);
-          const ratio = newDist / touchState.dist;
-          state.cam.scale = Math.max(0.06, Math.min(4.5, state.cam.scale * ratio));
-          const after = screenToWorld(midX - rect.left, midY - rect.top);
-          state.cam.x += before.x - after.x;
-          state.cam.y += before.y - after.y;
-          state.cam.x -= (midX - touchState.midX) / state.cam.scale;
-          state.cam.y -= (midY - touchState.midY) / state.cam.scale;
-          clampCameraOverscroll();
-          touchState.dist = newDist;
-          touchState.midX = midX;
-          touchState.midY = midY;
-          requestRender();
         }
+
+        touchLastX = t.clientX;
+        touchLastY = t.clientY;
       }, { passive: false });
 
       edgesCanvas.addEventListener("touchend", ev => {
-        lastTouchTime = Date.now();
-        let openedCard = false;
-        if (touchState.mode === "pan" && ev.touches.length === 0) {
-          state.isPointerInteracting = false;
-          const dt = Date.now() - touchState.startTime;
-          if (touchState.maxDist < 18 && dt < 500) {
-            const changed = ev.changedTouches && ev.changedTouches[0];
-            const tx = changed ? changed.clientX : touchState.startX;
-            const ty = changed ? changed.clientY : touchState.startY;
-            const hit = findNodeAtScreen(tx, ty, 10);
-            if (hit) {
-              ev.preventDefault();
-              openConceptCard(hit.id);
-              openedCard = true;
+        if (ev.touches.length === 0) {
+          if (touchMode === "drag" && state.pendingDragNode && !touchMoved) {
+            const tapped = state.pendingDragNode;
+            state.pendingDragNode = null;
+            state.isPointerInteracting = false;
+            touchMode = "none";
+            openConceptCard(tapped.id);
+            return;
+          }
+          if (touchMode === "pan" && !touchMoved) {
+            const now = performance.now();
+            if (now - lastTapTime < 300) {
+              fitCameraToGraph(true);
+              lastTapTime = 0;
+            } else {
+              lastTapTime = now;
             }
           }
-          touchState.mode = "none";
-          if (!openedCard) ensureCameraInBounds(true);
-        } else if (touchState.mode === "pinch" && ev.touches.length === 1) {
-          const t = ev.touches[0];
-          touchState = {
-            mode: "pan",
-            lastX: t.clientX, lastY: t.clientY,
-            startX: t.clientX, startY: t.clientY,
-            startTime: 0,
-            maxDist: 999,
-            dist: 0, midX: 0, midY: 0
-          };
-        } else if (ev.touches.length === 0) {
+          if (state.draggedNode) {
+            state.draggedNode = null;
+            wakePhysics(0.32, 950);
+          }
+          if (touchMode === "pan" || touchMode === "pinch") {
+            ensureCameraInBounds(true);
+          }
+          state.pendingDragNode = null;
           state.isPointerInteracting = false;
-          touchState.mode = "none";
-          ensureCameraInBounds(true);
+          touchMode = "none";
+          pinchWorldCenter = null;
         }
-      }, { passive: false });
+      });
 
-      edgesCanvas.addEventListener("touchcancel", () => {
-        lastTouchTime = Date.now();
-        state.isPointerInteracting = false;
-        touchState.mode = "none";
-        ensureCameraInBounds(true);
-      }, { passive: true });
-
-      // Keyboard: Ctrl+O modal, Esc, Desktop Ambient Type-to-Search
+      // --- Desktop Type-to-Search & Keyboard Shortcuts ---
       window.addEventListener("keydown", ev => {
+        // Ctrl+O / Cmd+O opens external JSON / folder modal
         if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "o") {
           ev.preventDefault();
           if (state.folderModalOpen) closeFolderModal();
@@ -5262,64 +5321,81 @@
         }
 
         if (ev.key === "Escape") {
-          if (state.folderModalOpen) { closeFolderModal(); return; }
-          if (state.openCardId) { closeConceptCard(); return; }
-          if (state.searchQuery) { clearSearch(); return; }
-          return;
-        }
-
-        if (state.isMobile || state.openCardId || state.folderModalOpen) return;
-        if (ev.target && /INPUT|TEXTAREA/.test(ev.target.tagName)) return;
-        if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-
-        if (ev.key === "Backspace") {
+          if (state.folderModalOpen) {
+            closeFolderModal();
+            return;
+          }
+          if (state.openCardId) {
+            closeConceptCard();
+            return;
+          }
           if (state.searchQuery) {
-            ev.preventDefault();
-            setSearchQuery(state.searchQuery.slice(0, -1));
+            clearSearch();
+            return;
           }
           return;
         }
 
-        if (ev.key === "Enter" && state.searchQuery && state.searchMatches.length > 0) {
-          ev.preventDefault();
-          const chosen = state.searchMatches[state.searchSelectedIdx] || state.searchMatches[0];
-          if (chosen) openConceptCard(chosen.id);
+        // Ignore typing shortcuts while inside input elements or open dialogs
+        const tag = document.activeElement ? document.activeElement.tagName : "";
+        if (tag === "INPUT" || tag === "TEXTAREA" || state.folderModalOpen || state.openCardId || state.isMobile) {
           return;
         }
 
-        if ((ev.key === "ArrowDown" || ev.key === "ArrowRight") && state.searchMatches.length > 0) {
-          ev.preventDefault();
-          const lim = Math.max(1, state.searchSlots.size || state.searchMatches.length);
-          state.searchSelectedIdx = (state.searchSelectedIdx + 1) % lim;
-          positionDesktopSearchLabels();
-          requestRender();
-          return;
+        if (state.searchQuery) {
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            const pick = state.searchMatches[state.searchSelectedIdx];
+            if (pick) openConceptCard(pick.id);
+            return;
+          }
+          if (ev.key === "ArrowRight" || ev.key === "ArrowDown" || ev.key === "Tab") {
+            ev.preventDefault();
+            if (state.searchMatches.length > 0) {
+              state.searchSelectedIdx = (state.searchSelectedIdx + 1) % state.searchMatches.length;
+              positionDesktopSearchLabels();
+              requestRender();
+            }
+            return;
+          }
+          if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+            ev.preventDefault();
+            if (state.searchMatches.length > 0) {
+              state.searchSelectedIdx = (state.searchSelectedIdx - 1 + state.searchMatches.length) % state.searchMatches.length;
+              positionDesktopSearchLabels();
+              requestRender();
+            }
+            return;
+          }
+          if (ev.key === "Backspace") {
+            ev.preventDefault();
+            if (ev.ctrlKey || ev.metaKey) clearSearch();
+            else setSearchQuery(state.searchQuery.slice(0, -1));
+            return;
+          }
         }
 
-        if ((ev.key === "ArrowUp" || ev.key === "ArrowLeft") && state.searchMatches.length > 0) {
-          ev.preventDefault();
-          const lim = Math.max(1, state.searchSlots.size || state.searchMatches.length);
-          state.searchSelectedIdx = (state.searchSelectedIdx - 1 + lim) % lim;
-          positionDesktopSearchLabels();
-          requestRender();
-          return;
-        }
-
-        if (ev.key.length === 1) {
+        // Ambient type-to-search: start searching immediately on any printable character
+        if (!ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key.length === 1) {
+          if (ev.key === " " && !state.searchQuery) return;
           ev.preventDefault();
           setSearchQuery(state.searchQuery + ev.key);
         }
       });
 
-      // Mobile search dock bindings
+      // --- Mobile Bottom Search Dock Events ---
       mobileSearchInput.addEventListener("input", () => {
         setSearchQuery(mobileSearchInput.value);
       });
       mobileSearchInput.addEventListener("keydown", ev => {
-        if (ev.key === "Enter" && state.searchMatches.length > 0) {
+        if (ev.key === "Enter") {
           ev.preventDefault();
-          mobileSearchInput.blur();
-          openConceptCard(state.searchMatches[0].id);
+          if (state.searchMatches.length > 0) {
+            mobileSearchInput.blur();
+            openConceptCard(state.searchMatches[0].id);
+          }
+        } else if (ev.key === "Escape") {
+          clearSearch();
         }
       });
       btnMobileClearSearch.addEventListener("click", () => {
@@ -5329,24 +5405,22 @@
       btnMobileDismissSearch.addEventListener("click", () => clearSearch());
       mobileSearchBackdrop.addEventListener("click", () => clearSearch());
 
-      // Card & Modal backdrop close with mobile ghost-click protection
+      // --- Concept Card Backdrop ---
       cardBackdrop.addEventListener("click", () => {
-        if (performance.now() - state.cardOpenedAt < 350) return;
+        if (performance.now() - state.cardOpenedAt < 180) return;
         closeConceptCard();
       });
-      folderModalBackdrop.addEventListener("click", closeFolderModal);
-      btnCloseFolderModal.addEventListener("click", closeFolderModal);
 
-      // Diagnostic banner buttons
+      // --- Diagnostic Banner & Temporary AI Status Badge ---
       btnRetryAutoload.addEventListener("click", () => {
         hideLoadError();
         tryAutoloadDataJson();
       });
-      btnDismissError.addEventListener("click", hideLoadError);
+      btnDismissError.addEventListener("click", () => hideLoadError());
 
-      // Temporary AI status badge click (retry on error, dismiss once ready)
       aiStatusBadge.addEventListener("click", () => {
         if (aiState.status === "error") {
+          aiState.dismissed = false;
           aiState.extractorPromise = null;
           startAiPipeline();
         } else if (aiState.status === "ready") {
@@ -5355,35 +5429,57 @@
         }
       });
 
-      // Modal file actions
-      btnPickJson.addEventListener("click", () => jsonFileInput.click());
-      btnPickFolder.addEventListener("click", () => folderFallbackInput.click());
-      btnBenchmark1000.addEventListener("click", () => {
-        loadDataset(generateBenchmarkDataset(1000));
-        hideLoadError();
-        closeFolderModal();
-      });
-      btnResetDemo.addEventListener("click", () => {
-        loadDemoData();
-        hideLoadError();
-        closeFolderModal();
-      });
+      // --- Folder / JSON Modal & File Pickers ---
+      folderModalBackdrop.addEventListener("click", () => closeFolderModal());
+      btnCloseFolderModal.addEventListener("click", () => closeFolderModal());
 
-      jsonFileInput.addEventListener("change", () => {
-        if (jsonFileInput.files && jsonFileInput.files[0]) {
-          loadJsonFile(jsonFileInput.files[0]);
-        }
+      btnPickJson.addEventListener("click", () => {
         jsonFileInput.value = "";
+        jsonFileInput.click();
+      });
+      jsonFileInput.addEventListener("change", () => {
+        if (jsonFileInput.files && jsonFileInput.files.length > 0) {
+          handleFileList(jsonFileInput.files, "JSON");
+        }
       });
 
-      folderFallbackInput.addEventListener("change", () => {
-        if (folderFallbackInput.files && folderFallbackInput.files.length > 0) {
-          parseMarkdownAndImages(Array.from(folderFallbackInput.files));
+      btnPickFolder.addEventListener("click", async () => {
+        if (typeof window.showDirectoryPicker === "function") {
+          try {
+            const handle = await window.showDirectoryPicker();
+            await loadFromDirectoryHandle(handle);
+            return;
+          } catch (err) {
+            if (err && err.name === "AbortError") return;
+          }
         }
         folderFallbackInput.value = "";
+        folderFallbackInput.click();
+      });
+      folderFallbackInput.addEventListener("change", () => {
+        if (folderFallbackInput.files && folderFallbackInput.files.length > 0) {
+          handleFileList(folderFallbackInput.files, "Vybraná složka");
+        }
       });
 
-      // Drag and drop JSON or Markdown folder directly onto the canvas
+      btnReloadFolder.addEventListener("click", async () => {
+        if (state.dirHandle) {
+          await loadFromDirectoryHandle(state.dirHandle);
+        }
+      });
+
+      btnBenchmark1000.addEventListener("click", () => {
+        hideLoadError();
+        loadDataset(generateBenchmarkDataset(1000));
+        closeFolderModal();
+      });
+
+      btnResetDemo.addEventListener("click", () => {
+        loadDemoDataset();
+        closeFolderModal();
+      });
+
+      // --- Drag & Drop JSON / Folder directly onto the Canvas ---
       let dragCounter = 0;
       window.addEventListener("dragenter", ev => {
         ev.preventDefault();
@@ -5402,37 +5498,60 @@
         ev.preventDefault();
         dragCounter = 0;
         dropOverlay.classList.remove("visible");
-        const files = ev.dataTransfer && ev.dataTransfer.files ? Array.from(ev.dataTransfer.files) : [];
-        if (files.length === 0) return;
-        if (files.length === 1 && /\.json$/i.test(files[0].name)) {
-          await loadJsonFile(files[0]);
-        } else {
-          await parseMarkdownAndImages(files);
+
+        const items = ev.dataTransfer && ev.dataTransfer.items;
+        if (items && items.length > 0) {
+          for (const item of items) {
+            if (typeof item.getAsFileSystemHandle === "function") {
+              try {
+                const handle = await item.getAsFileSystemHandle();
+                if (handle && handle.kind === "directory") {
+                  await loadFromDirectoryHandle(handle);
+                  return;
+                }
+              } catch (_) {}
+            }
+          }
+        }
+        if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length > 0) {
+          await handleFileList(ev.dataTransfer.files, "Přetažený soubor");
         }
       });
+
+      // --- Window & Visual Viewport Resize ---
+      window.addEventListener("resize", () => {
+        detectMobileMode();
+        updateVisualViewport();
+        resizeCanvases();
+        if (state.searchQuery && !state.isMobile) {
+          computeDesktopSearchSlots();
+          positionDesktopSearchLabels();
+        }
+      });
+
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", updateVisualViewport);
+        window.visualViewport.addEventListener("scroll", updateVisualViewport);
+      }
     }
 
     /* =====================================================================
-       Bootstrap
+       Application Boot
        ===================================================================== */
-    async function init() {
+    function init() {
       detectMobileMode();
       updateVisualViewport();
       resizeCanvases();
       bindEvents();
       updateAiBadge();
-
       tryAutoloadEmbeddings();
-      const loadedExternal = await tryAutoloadDataJson();
-      if (!loadedExternal) {
-        loadDemoData();
-      }
+      tryAutoloadDataJson();
     }
 
-    if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", init);
-    } else {
+    if (document.readyState === "complete") {
       init();
+    } else {
+      window.addEventListener("load", init, { once: true });
     }
   })();
   </script>
