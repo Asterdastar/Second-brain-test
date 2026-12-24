@@ -1965,6 +1965,8 @@
 
   <div id="folderModalLayer" aria-hidden="true">
     <div id="folderModalBackdrop"></div>
+  </div>
+  <script>
     const MD_FENCE = "`".repeat(3);
 
     const DEMO_CONCEPTS = [
@@ -2882,6 +2884,12 @@
     /* =====================================================================
        Data Normalization & Compact Archipelago Layout
        ===================================================================== */
+    const THEME_PALETTE = [
+      "#6282a3", "#4e8a7b", "#a87f52", "#a16070", "#7a8c58",
+      "#9e6d56", "#4f7d8c", "#846e9e", "#8c7d56", "#5c8594",
+      "#6e7fa8", "#96825c"
+    ];
+
     function loadDataset(raw) {
       if (!raw || !Array.isArray(raw.concepts) || raw.concepts.length === 0) {
         throw new Error("Soubor neobsahuje pole 'concepts'.");
@@ -3311,7 +3319,9 @@
 
       // Update UI metadata & reset transient view states
       state.sourceName = String(raw.sourceName || "Mapa znalostí");
-      folderSourceName.textContent = `${state.sourceName} · ${activeConcepts.length} pojmů`;
+      if (folderSourceName) {
+        folderSourceName.textContent = `${state.sourceName} · ${activeConcepts.length} pojmů`;
+      }
       state.hoveredNode = null;
       state.pendingDragNode = null;
       state.draggedNode = null;
@@ -4925,9 +4935,9 @@
         placed.push({ el, id, x0, y0, w, h, ring: slot.ring });
       }
 
-      // Light 2-pass vertical separation so inner and outer ring labels never overlap each other
+      // 2-pass 2D separation keeps nearby labels from overlapping after a search.
       const pad = 5;
-      for (let iter = 0; iter < 2; iter++) {
+      for (let iter = 0; iter < 3; iter++) {
         for (let i = 0; i < placed.length; i++) {
           for (let j = i + 1; j < placed.length; j++) {
             const a = placed[i];
@@ -4935,13 +4945,24 @@
             const ox = Math.min(a.x0 + a.w, b.x0 + b.w) - Math.max(a.x0, b.x0) + pad;
             const oy = Math.min(a.y0 + a.h, b.y0 + b.h) - Math.max(a.y0, b.y0) + pad;
             if (ox > 0 && oy > 0) {
-              const pushY = oy * 0.52;
-              if (a.y0 <= b.y0) {
-                a.y0 = Math.max(10, a.y0 - pushY);
-                b.y0 = Math.min(viewH - b.h - 10, b.y0 + pushY);
+              if (ox < oy) {
+                const pushX = ox * 0.52;
+                if (a.x0 <= b.x0) {
+                  a.x0 = Math.max(10, a.x0 - pushX);
+                  b.x0 = Math.min(viewW - b.w - 10, b.x0 + pushX);
+                } else {
+                  a.x0 = Math.min(viewW - a.w - 10, a.x0 + pushX);
+                  b.x0 = Math.max(10, b.x0 - pushX);
+                }
               } else {
-                a.y0 = Math.min(viewH - a.h - 10, a.y0 + pushY);
-                b.y0 = Math.max(10, b.y0 - pushY);
+                const pushY = oy * 0.52;
+                if (a.y0 <= b.y0) {
+                  a.y0 = Math.max(10, a.y0 - pushY);
+                  b.y0 = Math.min(viewH - b.h - 10, b.y0 + pushY);
+                } else {
+                  a.y0 = Math.min(viewH - a.h - 10, a.y0 + pushY);
+                  b.y0 = Math.max(10, b.y0 - pushY);
+                }
               }
             }
           }
@@ -6275,6 +6296,10 @@
       pendingEnhanceNode = node;
     }
 
+    /* The original card renderer ended before the following tail was saved.
+       This block keeps the rich-card helper definitions above usable while
+       the complete replacement card renderer is supplied below. */
+    /*
     function openConceptCard(nodeId, pushHistory = true) {
       const node = nodeMap.get(nodeId);
       if (!node) return;
@@ -6337,4 +6362,317 @@
           `;
         }
       }
-      if (node.chart && Array.isArray(node.chart.data) && node.chart.data.length > 0) {
+      */
+
+    function closeConceptCard() {
+      state.openCardId = null;
+      document.body.classList.remove("card-open");
+      cardLayer.classList.remove("open");
+      cardLayer.setAttribute("aria-hidden", "true");
+    }
+
+    function openConceptCard(nodeId) {
+      const node = nodeMap.get(nodeId);
+      if (!node) return;
+
+      const th = node.theme ? themeMap.get(node.theme) : null;
+      const themeLabel = node.isFrontier ? "Hranice poznání" : (th ? th.label : "Obecné");
+      const subjectLabel = (node.predmet && node.predmet.length)
+        ? node.predmet.join(" · ")
+        : (node.isFrontier ? "Okraj" : "Pojem");
+      const aliases = [node.en, ...(node.aliases || [])].filter(Boolean).join(" · ");
+      const facts = Array.isArray(node.facts) && node.facts.length
+        ? `<div class="card-section"><div class="sec-label">Fakta</div><ul class="card-facts">${node.facts.map(f => `<li>${esc(f)}</li>`).join("")}</ul></div>`
+        : "";
+      const chart = node.chart && Array.isArray(node.chart.data) && node.chart.data.length
+        ? `<div class="card-section"><div class="sec-label">Graf</div><div class="md-body">${renderRichChartCard(node.chart, node.color)}</div></div>`
+        : "";
+
+      const neighbors = Array.from((adj.get(node.id) || new Map()).entries())
+        .map(([id, why]) => ({ node: nodeMap.get(id), why }))
+        .filter(v => v.node)
+        .sort((a, b) => a.node.title.localeCompare(b.node.title, "cs"));
+      const neighborHtml = neighbors.length
+        ? `<div class="card-section"><div class="sec-label">Souvislosti</div><div class="conn-list">${neighbors.map(v => {
+            const neighborTheme = v.node.theme ? themeMap.get(v.node.theme) : null;
+            const dotColor = v.node.isFrontier ? "transparent" : (neighborTheme ? neighborTheme.color : v.node.color || "#6c7078");
+            const frontierClass = v.node.isFrontier ? " is-frontier" : "";
+            return `<button type="button" class="conn-cell" data-node-id="${esc(v.node.id)}">
+              <span class="conn-cell-top">
+                <span class="conn-cell-left"><span class="conn-cell-dot${frontierClass}" style="background:${esc(dotColor)}"></span><span>${esc(v.node.title)}</span></span>
+                <span class="conn-cell-arrow">→</span>
+              </span>
+              ${v.why ? `<span class="conn-cell-why">${esc(v.why)}</span>` : ""}
+            </button>`;
+          }).join("")}</div></div>`
+        : "";
+
+      conceptCard.classList.remove("has-rich-content");
+      delete conceptCard.dataset.enhancedId;
+      conceptCard.innerHTML = `
+        <div class="card-accent" style="--nc:${esc(node.color || "#6c7078")}"></div>
+        <div class="card-meta-bar">
+          <div class="meta-theme-cell"><span class="meta-theme-sq${node.isFrontier ? " is-frontier" : ""}"></span><span class="meta-theme-name">${esc(themeLabel)}</span></div>
+          <div class="meta-right-group">
+            <div class="meta-subject-cell">${esc(subjectLabel)}</div>
+            <button type="button" class="meta-action-btn" id="btnCloseConceptCard" aria-label="Zavřít">×</button>
+          </div>
+        </div>
+        <div class="card-scroll">
+          <div class="card-section">
+            <h2 class="card-title">${esc(node.title)}</h2>
+            ${aliases ? `<div class="card-aliases">${esc(aliases)}</div>` : ""}
+            ${buildBadgesHtml(node, null)}
+          </div>
+          ${node.def ? `<div class="card-section"><div class="sec-label">Definice</div><p class="card-def">${esc(node.def)}</p></div>` : ""}
+          ${facts}${chart}${neighborHtml}
+        </div>`;
+
+      state.openCardId = node.id;
+      document.body.classList.add("card-open");
+      cardLayer.classList.add("open");
+      cardLayer.setAttribute("aria-hidden", "false");
+      scheduleConceptCardEnhance(node);
+    }
+
+    function requestRender() {
+      renderGraph();
+    }
+
+    function animateSearchPullNodes(dt) {
+      const isSearch = Boolean(state.searchQuery) && !state.isMobile && !state.openCardId;
+
+      for (const n of nodes) {
+        if (n === state.draggedNode) continue;
+        const slot = isSearch ? state.searchSlots.get(n.id) : null;
+
+        if (slot) {
+          const target = screenToWorld(slot.sx, slot.sy);
+          n._pullT = Math.min(1, n._pullT + (1 - n._pullT) * 0.16 * dt);
+          n._pullActive = true;
+          const spring = 1 - Math.pow(0.72, dt);
+          n.dispVx += (target.x - n.dispX) * spring * 0.44;
+          n.dispVy += (target.y - n.dispY) * spring * 0.44;
+          n.dispVx *= Math.pow(0.68, dt);
+          n.dispVy *= Math.pow(0.68, dt);
+          n.dispX += n.dispVx * dt;
+          n.dispY += n.dispVy * dt;
+        } else if (n._pullActive) {
+          n._pullT = Math.max(0, n._pullT - 0.14 * dt);
+          const spring = 1 - Math.pow(0.72, dt);
+          n.dispVx += (n.x - n.dispX) * spring * 0.44;
+          n.dispVy += (n.y - n.dispY) * spring * 0.44;
+          n.dispVx *= Math.pow(0.68, dt);
+          n.dispVy *= Math.pow(0.68, dt);
+          n.dispX += n.dispVx * dt;
+          n.dispY += n.dispVy * dt;
+          if (n._pullT <= 0.001 ||
+              (Math.abs(n.x - n.dispX) < 0.5 && Math.abs(n.y - n.dispY) < 0.5)) {
+            n._pullActive = false;
+            n._pullT = 0;
+            n.dispX = n.x;
+            n.dispY = n.y;
+            n.dispVx = 0;
+            n.dispVy = 0;
+          }
+        }
+      }
+
+      if (isSearch) positionDesktopSearchLabels();
+    }
+
+    function startAnimationLoop() {
+      let lastTime = performance.now();
+      let physicsAlpha = 1;
+      function frame(now) {
+        const dt = Math.min(2, Math.max(0.5, (now - lastTime) / 16.67));
+        lastTime = now;
+        stepPhysics(physicsAlpha, dt);
+        physicsAlpha *= 0.995;
+        animateSearchPullNodes(dt);
+        renderGraph();
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    }
+
+    async function autoloadDataset() {
+      try {
+        const base = document.baseURI.replace(/[^/]*$/, "");
+        const url = `${base}data.json?_=${Date.now()}`;
+        const response = await fetch(url, { cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const raw = parseJsonSafe(await response.text());
+        loadDataset(raw);
+      } catch (err) {
+        try {
+          loadDataset({ sourceName: "Ukázková data", themes: [], concepts: DEMO_CONCEPTS, frontier: DEMO_FRONTIER, edges: DEMO_EDGES });
+        } catch (fallbackErr) {
+          console.error("Nepodařilo se načíst ani demo data:", fallbackErr);
+          loadErrorMsg.textContent = "Data se nepodařilo načíst.";
+          loadErrorBanner.classList.add("visible");
+        }
+      }
+
+      resizeCanvases();
+      requestRender();
+      startAnimationLoop();
+    }
+
+    let pointerDownAt = null;
+    let pointerMoved = false;
+    edgesCanvas.addEventListener("click", ev => {
+      if (pointerMoved) {
+        pointerMoved = false;
+        return;
+      }
+      const found = findNodeAtScreen(ev.clientX, ev.clientY);
+      if (found) openConceptCard(found.id);
+    });
+
+    cardBackdrop.addEventListener("click", closeConceptCard);
+    conceptCard.addEventListener("click", ev => {
+      if (ev.target && ev.target.id === "btnCloseConceptCard") closeConceptCard();
+      const link = ev.target && ev.target.closest ? ev.target.closest("[data-node-id]") : null;
+      if (link) openConceptCard(link.dataset.nodeId);
+    });
+    let pointerMode = null;
+    let pointerStart = null;
+    let pointerCamStart = null;
+
+    edgesCanvas.addEventListener("pointerdown", ev => {
+      if (ev.button !== undefined && ev.button !== 0) return;
+      edgesCanvas.setPointerCapture?.(ev.pointerId);
+      pointerDownAt = { x: ev.clientX, y: ev.clientY };
+      pointerMoved = false;
+      const hit = findNodeAtScreen(ev.clientX, ev.clientY);
+      if (hit) {
+        pointerMode = "node";
+        state.draggedNode = hit;
+        state.pendingDragNode = hit;
+        state.isPointerInteracting = true;
+      } else {
+        pointerMode = "pan";
+        pointerStart = { x: ev.clientX, y: ev.clientY };
+        pointerCamStart = { x: state.cam.x, y: state.cam.y };
+        edgesCanvas.classList.add("panning");
+        state.isPointerInteracting = true;
+      }
+    });
+
+    edgesCanvas.addEventListener("pointermove", ev => {
+      if (pointerDownAt &&
+          Math.hypot(ev.clientX - pointerDownAt.x, ev.clientY - pointerDownAt.y) > 5) {
+        pointerMoved = true;
+      }
+      if (pointerMode === "node" && state.draggedNode) {
+        const rect = edgesCanvas.getBoundingClientRect();
+        const world = screenToWorld(ev.clientX - rect.left, ev.clientY - rect.top);
+        state.draggedNode.x = world.x;
+        state.draggedNode.y = world.y;
+        state.draggedNode.dispX = world.x;
+        state.draggedNode.dispY = world.y;
+        state.draggedNode.vx = 0;
+        state.draggedNode.vy = 0;
+        requestRender();
+        return;
+      }
+      if (pointerMode === "pan" && pointerStart) {
+        state.cam.x = pointerCamStart.x - (ev.clientX - pointerStart.x) / state.cam.scale;
+        state.cam.y = pointerCamStart.y - (ev.clientY - pointerStart.y) / state.cam.scale;
+        requestRender();
+        return;
+      }
+      const hover = findNodeAtScreen(ev.clientX, ev.clientY);
+      edgesCanvas.classList.toggle("pointer", Boolean(hover));
+      if (hover !== state.hoveredNode) {
+        state.hoveredNode = hover;
+        if (hover) {
+          hoverLabel.style.setProperty("--lbl-color", hover.color || "#6c7078");
+          hoverLabel.innerHTML = `<span class="lbl-dot${hover.isFrontier ? " is-frontier" : ""}"></span><span class="lbl-text">${esc(hover.title)}</span>`;
+          hoverLabel.classList.add("visible");
+          const p = worldToScreen(hover.x, hover.y);
+          hoverLabel.style.transform = `translate(${p.x + 10}px, ${p.y - 28}px)`;
+        } else {
+          hoverLabel.classList.remove("visible");
+          state.lastHoverLabelId = null;
+        }
+      }
+    });
+
+    function endPointerInteraction(ev) {
+      if (ev && edgesCanvas.hasPointerCapture?.(ev.pointerId)) edgesCanvas.releasePointerCapture(ev.pointerId);
+      state.draggedNode = null;
+      state.pendingDragNode = null;
+      state.isPointerInteracting = false;
+      pointerMode = null;
+      pointerStart = null;
+      pointerCamStart = null;
+      pointerDownAt = null;
+      edgesCanvas.classList.remove("panning");
+    }
+    edgesCanvas.addEventListener("pointerup", endPointerInteraction);
+    edgesCanvas.addEventListener("pointercancel", endPointerInteraction);
+
+    edgesCanvas.addEventListener("wheel", ev => {
+      ev.preventDefault();
+      const rect = edgesCanvas.getBoundingClientRect();
+      const sx = ev.clientX - rect.left;
+      const sy = ev.clientY - rect.top;
+      const before = screenToWorld(sx, sy);
+      const factor = Math.exp(-ev.deltaY * 0.0012);
+      state.cam.scale = Math.max(0.12, Math.min(4, state.cam.scale * factor));
+      const after = screenToWorld(sx, sy);
+      state.cam.x += before.x - after.x;
+      state.cam.y += before.y - after.y;
+      state.camTarget = null;
+      state.cameraAnimActive = false;
+      requestRender();
+    }, { passive: false });
+
+    mobileSearchInput.addEventListener("input", ev => setSearchQuery(ev.target.value));
+    mobileSearchInput.addEventListener("keydown", ev => {
+      if (ev.key === "Enter" && state.searchMatches.length > 0) {
+        ev.preventDefault();
+        openConceptCard(state.searchMatches[state.searchSelectedIdx].id);
+      }
+      if (ev.key === "Escape") clearSearch();
+    });
+    btnMobileClearSearch.addEventListener("click", () => clearSearch());
+    btnMobileDismissSearch.addEventListener("click", () => clearSearch());
+
+    document.addEventListener("keydown", ev => {
+      if (ev.key === "Escape") {
+        if (state.openCardId) closeConceptCard();
+        else if (state.searchQuery) clearSearch();
+        return;
+      }
+      if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.target !== document.body) return;
+      if (/^[a-zA-Zá-žÁ-Ž0-9]$/.test(ev.key)) {
+        ev.preventDefault();
+        setSearchQuery(state.searchQuery + ev.key);
+      } else if (ev.key === "Backspace" && state.searchQuery) {
+        ev.preventDefault();
+        setSearchQuery(state.searchQuery.slice(0, -1));
+      } else if (ev.key === "ArrowDown" && state.searchMatches.length > 0) {
+        ev.preventDefault();
+        state.searchSelectedIdx = (state.searchSelectedIdx + 1) % state.searchMatches.length;
+        requestRender();
+      } else if (ev.key === "ArrowUp" && state.searchMatches.length > 0) {
+        ev.preventDefault();
+        state.searchSelectedIdx = (state.searchSelectedIdx - 1 + state.searchMatches.length) % state.searchMatches.length;
+        requestRender();
+      } else if (ev.key === "Enter" && state.searchMatches.length > 0) {
+        ev.preventDefault();
+        openConceptCard(state.searchMatches[state.searchSelectedIdx].id);
+      }
+    });
+    window.addEventListener("resize", resizeCanvases);
+    btnDismissError.addEventListener("click", () => loadErrorBanner.classList.remove("visible"));
+    btnRetryAutoload.addEventListener("click", autoloadDataset);
+
+    window.addEventListener("DOMContentLoaded", autoloadDataset, { once: true });
+    if (document.readyState !== "loading") autoloadDataset();
+  </script>
+  </body>
+  </html>
