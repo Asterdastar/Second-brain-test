@@ -2657,15 +2657,34 @@
       const nLen = nodes.length;
       if (nLen === 0) return 0;
 
-      // Record previous positions to measure true post-collision settling displacement
+      // Record previous positions and accumulate live floating centroids per theme (no fixed anchors)
+      const themeCentroids = new Map();
       for (let i = 0; i < nLen; i++) {
         const n = nodes[i];
         n._px = n.x;
         n._py = n.y;
+        if (!n.isFrontier && n.theme) {
+          let c = themeCentroids.get(n.theme);
+          if (!c) {
+            c = { sx: 0, sy: 0, count: 0, x: 0, y: 0, r: 60, sepX: 0, sepY: 0 };
+            themeCentroids.set(n.theme, c);
+          }
+          c.sx += n.x;
+          c.sy += n.y;
+          c.count++;
+        }
       }
 
       const dense = nLen > 350;
-      // Focused repulsion range so springs keep connected clusters cohesive and taut
+      const tcList = [];
+      for (const c of themeCentroids.values()) {
+        c.x = c.sx / c.count;
+        c.y = c.sy / c.count;
+        c.r = Math.max(46, Math.sqrt(c.count) * (dense ? 24 : 28));
+        tcList.push(c);
+      }
+
+      // Focused repulsion range so springs and island cohesion keep clusters cohesive and distinct
       const repRange = dense ? 115 : 175;
       const chargeStrength = dense ? 680 : 1050;
       const grid = new Map();
@@ -2680,7 +2699,7 @@
         bucket.push(n);
       }
 
-      // 1. Balanced short/mid-range charge repulsion (prevents crowding without loosening bonds)
+      // 1. Charge repulsion: softer inside the same island, firmer across different islands
       const repRangeSq = repRange * repRange;
       for (let i = 0; i < nLen; i++) {
         const a = nodes[i];
@@ -2704,7 +2723,9 @@
 
               const dist = Math.sqrt(d2);
               const t = 1 - dist / repRange;
-              const charge = chargeStrength * (0.7 + (a.r + b.r) * 0.04);
+              const sameTheme = !a.isFrontier && !b.isFrontier && a.theme && a.theme === b.theme;
+              const chargeMult = sameTheme ? 0.68 : 1.25;
+              const charge = chargeStrength * chargeMult * (0.7 + (a.r + b.r) * 0.04);
               const force = (charge / (d2 + 260)) * t * alpha;
               const fx = (dx / dist) * force;
               const fy = (dy / dist) * force;
@@ -2716,10 +2737,10 @@
         }
       }
 
-      // 2. Strong taut intra-island spring links (always pull connected nodes snugly together)
-      const kIsland = dense ? 0.16 : 0.21;
-      const islandGap = dense ? 13 : 18;
-      const islandClamp = dense ? 22 : 26;
+      // 2. Extra-strong intra-island spring links keep each island tightly bound
+      const kIsland = dense ? 0.22 : 0.28;
+      const islandGap = dense ? 11 : 14;
+      const islandClamp = dense ? 26 : 32;
       for (let i = 0; i < islandLinks.length; i++) {
         const lk = islandLinks[i];
         const a = lk.source;
@@ -2735,9 +2756,9 @@
         if (b !== state.draggedNode) { b.vx -= fx; b.vy -= fy; }
       }
 
-      // 3. Firm cross-island bridge links & frontier springs (entire web stays cohesively tethered)
-      const kBridge = dense ? 0.048 : 0.075;
-      const bridgeGap = dense ? 52 : 68;
+      // 3. Moderate cross-island bridge links connect islands without tearing nodes out of them
+      const kBridge = dense ? 0.038 : 0.052;
+      const bridgeGap = dense ? 58 : 76;
       const bridgeClamp = dense ? 16 : 18;
       const kFrontier = dense ? 0.045 : 0.065;
       for (let i = 0; i < bridgeLinks.length; i++) {
@@ -2773,10 +2794,34 @@
         if (b !== state.draggedNode) { b.vx -= fx; b.vy -= fy; }
       }
 
-      // 4. Gentle Obsidian-style center gravity keeps the graph compact without fixed home anchors
-      const kCenter = dense ? 0.0070 : 0.0095;
-      const damping = 0.72;
-      const maxSpeed = dense ? 28 : 32;
+      // 3.5 Soft pairwise separation between live island centroids preserves clear, compact clusters
+      const islPad = dense ? 18 : 24;
+      for (let i = 0; i < tcList.length; i++) {
+        const ta = tcList[i];
+        for (let j = i + 1; j < tcList.length; j++) {
+          const tb = tcList[j];
+          const dx = tb.x - ta.x;
+          const dy = tb.y - ta.y;
+          const dist = Math.hypot(dx, dy) || 0.1;
+          const minSep = (ta.r + tb.r) * 1.08 + islPad;
+          if (dist < minSep) {
+            const push = Math.min(2.4, ((minSep - dist) / minSep) * 2.1) * alpha;
+            const fx = (dx / dist) * push;
+            const fy = (dy / dist) * push;
+            ta.sepX -= fx;
+            ta.sepY -= fy;
+            tb.sepX += fx;
+            tb.sepY += fy;
+          }
+        }
+      }
+
+      // 4. Live floating island cohesion + gentle center gravity (no fixed home anchors)
+      const kCohesion = dense ? 0.024 : 0.038;
+      const cohesionClamp = dense ? 10 : 14;
+      const kCenter = dense ? 0.0052 : 0.0072;
+      const damping = 0.66;
+      const maxSpeed = dense ? 28 : 34;
       for (let i = 0; i < nLen; i++) {
         const n = nodes[i];
         if (n === state.draggedNode) {
@@ -2786,6 +2831,21 @@
         }
 
         if (!n.isFrontier) {
+          // Continuously attract node toward its island's current floating center of mass
+          const tc = n.theme ? themeCentroids.get(n.theme) : null;
+          if (tc && tc.count > 1) {
+            const cdx = tc.x - n.x;
+            const cdy = tc.y - n.y;
+            const cdist = Math.hypot(cdx, cdy);
+            if (cdist > 1) {
+              const pull = Math.min(cohesionClamp, cdist * kCohesion * alpha);
+              n.vx += (cdx / cdist) * pull;
+              n.vy += (cdy / cdist) * pull;
+            }
+            n.vx += tc.sepX;
+            n.vy += tc.sepY;
+          }
+
           n.vx += (WORLD_CX - n.x) * kCenter * alpha;
           n.vy += (WORLD_CY - n.y) * kCenter * alpha;
         }
