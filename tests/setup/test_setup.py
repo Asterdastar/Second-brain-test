@@ -1,5 +1,5 @@
 """python tests/setup/test_setup.py - setup.py on made-up vaults in a temporary folder with a made-up home folder.
-The real ~/.gemini, ~/.secondbrain.json and clipboard are never touched: the clipboard is replaced in RUN below."""
+The real ~/.gemini, ~/.secondbrain.json, the programs that start with Windows and the real port are never touched, see RUN below."""
 import hashlib
 import json
 import os
@@ -14,17 +14,21 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 OBSIDIAN = ROOT / "obsidian"
-WEB = "https://mapa.jan.workers.dev"
+WEB = "https://mapa.example.cz"
 RUN = """
-import os, sys
+import json, os, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv.pop(1))
 import setup
-def clipboard(text):
-    with open(os.environ["TEST_CLIP"], "a", encoding="utf-8") as f:
-        f.write(text + "\\n")
-    return os.environ["TEST_CLIP_WORKS"] == "1"
-setup.to_clipboard = clipboard
+def note(kind):
+    def write(what):
+        with open(os.environ["TEST_LOG"], "a", encoding="utf-8") as f:
+            f.write(json.dumps([kind, what]) + "\\n")
+        return True
+    return write
+runs = iter([False, *[os.environ["TEST_RUNS"] == "1"] * 99])        # not before start, then as the test says
+setup.brain.web_runs = lambda port: next(runs)
+setup.start_with_windows, setup.start, setup.time.sleep = note("windows"), note("start"), lambda _: None
 sys.exit(setup.main())
 """
 sys.dont_write_bytecode = True
@@ -40,7 +44,7 @@ class Case(unittest.TestCase):
         self.home.mkdir()
         self.settings = self.home / ".gemini/antigravity-cli/settings.json"
         self.ready = self.settings.with_name("settings.second-brain.json")
-        self.key, self.link, self.clip = self.home / ".secondbrain.json", self.home / "secondbrain-odkaz.txt", self.box / "clip.txt"
+        self.key, self.link, self.log = self.home / ".secondbrain.json", self.home / "secondbrain-odkaz.txt", self.box / "log.txt"
         self.file(".obsidian/app.json", "{}")
         self.file("Škola/Podzimní semestr/Předměty/Biochemie/Voda.md", "# Voda\nVoda je rozpouštědlo.\n")
         self.file("Škola/Podzimní semestr/Předměty/Zoologie/Žába.md", "# Žába\nŽába je obojživelník.\n")
@@ -56,11 +60,11 @@ class Case(unittest.TestCase):
         return {p.relative_to(self.box).as_posix(): (p.stat().st_mtime_ns, p.is_dir() or p.read_bytes())
                 for folder in folders if folder.exists() for p in [folder, *folder.rglob("*")]}
 
-    def setup(self, *args, code=0, clip=True, vault=None):
+    def setup(self, *args, code=0, runs=True, vault=None):
         """Runs it without a terminal; the notes must stay as they were and no secret may be printed."""
         before = self.tree(self.vault / "Škola", self.vault / "_DATA", self.vault / ".obsidian")
         env = {k: v for k, v in os.environ.items() if k not in ("SECONDBRAIN_WEB", "HOMEDRIVE", "HOMEPATH")}
-        env |= {"USERPROFILE": str(self.home), "HOME": str(self.home), "TEST_CLIP": str(self.clip), "TEST_CLIP_WORKS": str(int(clip))}
+        env |= {"USERPROFILE": str(self.home), "HOME": str(self.home), "TEST_LOG": str(self.log), "TEST_RUNS": str(int(runs))}
         run = subprocess.run([sys.executable, "-c", RUN, str(OBSIDIAN), str(vault or self.vault), *args], cwd=self.box, env=env,
                              stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", timeout=120)
         out = run.stdout + run.stderr
@@ -86,7 +90,8 @@ class Install(Case):
         out = self.setup()
         base = self.vault / "secondbrain"
         for ours, source in {self.vault / "GEMINI.md": OBSIDIAN / "GEMINI.md", base / "scripts/brain.py": OBSIDIAN / "scripts/brain.py",
-                             base / "scripts/config.json": OBSIDIAN / "scripts/config.json", base / "scripts/index.html": ROOT / "index.html",
+                             base / "scripts/config.json": OBSIDIAN / "scripts/config.json", base / "scripts/server.py": OBSIDIAN / "scripts/server.py",
+                             base / "scripts/index.html": ROOT / "index.html",
                              **{self.vault / p.relative_to(OBSIDIAN): p for p in (OBSIDIAN / ".agents").rglob("*") if p.is_file()}}.items():
             self.assertEqual(source.read_bytes(), ours.read_bytes(), ours)
         for folder in ("pojmy", "index", "materialy"):
@@ -96,7 +101,7 @@ class Install(Case):
         steps = re.findall(r"(?m)^  (\d+)\. (.*)$", out.split("Zbývá:")[1])
         self.assertEqual([str(n) for n in range(1, len(steps) + 1)], [n for n, _ in steps])
         self.assertTrue(all(text.startswith(("Ty: ", "Příkaz: ")) for _, text in steps), steps)
-        self.assertFalse(self.key.exists() or self.clip.exists() or self.ready.exists())
+        self.assertFalse(self.key.exists() or self.log.exists() or self.ready.exists())
 
     def test_settings_have_real_paths(self):
         self.file("Laboratorní deník/2026-12-01.md", "# Titrace\n")
@@ -284,30 +289,47 @@ class Upgrade(Case):
 
 
 class Web(Case):
-    def test_key_once(self):
+    def logged(self):
+        return [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
+
+    def test_key_once_and_the_server_starts(self):
         out = self.setup("--web", WEB + "/")
         saved = self.read(self.key)
         self.assertEqual({"adresa": WEB, "klic": mock.ANY}, saved)
         self.assertRegex(saved["klic"], r"\A[\w-]{43}\Z")
         self.assertEqual(f"{WEB}/#{self.password(saved['klic'])}\n", self.link.read_text(encoding="utf-8"))
-        self.assertEqual(saved["klic"] + "\n", self.clip.read_text(encoding="utf-8"))
-        self.assertIn("Klíč je ve schránce, vlož ho do Cloudflare jako KLIC", out)
-        self.assertIn(str(self.link), out)
+        for text in (str(self.link), "Web běží na tomhle počítači (http://127.0.0.1:8765)", f"nasměruj {WEB} na http://127.0.0.1:8765"):
+            self.assertIn(text, out)
+        (_, line), (_, program) = self.logged()
+        self.assertEqual([str(self.vault / "secondbrain/scripts/server.py")], program[1:])
+        self.assertTrue(Path(program[0]).is_file())
+        self.assertEqual(subprocess.list2cmdline(program), line)
+        if os.name == "nt":
+            self.assertEqual("pythonw.exe", Path(program[0]).name)
         before = self.tree(self.key, self.link)
         self.assertIn("zůstal stejný", self.setup("--web", WEB))
         self.assertEqual(before, self.tree(self.key, self.link))
-        self.assertEqual([saved["klic"]] * 2, self.clip.read_text(encoding="utf-8").split())
-        self.setup()            # an upgrade without --web leaves the clipboard alone
+        self.log.unlink()
+        self.setup()            # an upgrade without --web starts nothing
         self.assertEqual(before, self.tree(self.key, self.link))
-        self.assertEqual(2, len(self.clip.read_text(encoding="utf-8").split()))
+        self.assertFalse(self.log.exists())
 
-    def test_no_clipboard(self):
-        out = self.setup("--web", WEB, clip=False)
-        self.assertNotIn("ve schránce", out)
-        self.assertIn(f"Otevři {self.key}", out)
+    def test_server_that_does_not_start_is_said(self):
+        out = self.setup("--web", WEB, runs=False, code=1)
+        self.assertIn("Web se nespustil", out)
+        self.assertNotIn("Web běží", out)
+
+    @unittest.skipUnless(os.name == "nt", "Windows")
+    def test_one_value_in_the_registry(self):
+        import winreg
+        with mock.patch.object(winreg, "CreateKey") as key, mock.patch.object(winreg, "SetValueEx") as put:
+            self.assertTrue(setup.start_with_windows("x"))
+            self.assertFalse(setup.start_with_windows("x" * 261))
+        key.assert_called_once_with(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run")
+        put.assert_called_once_with(mock.ANY, "Second brain", 0, winreg.REG_SZ, "x")
 
     def test_wrong_address(self):
-        for address in ("http://mapa.jan.workers.dev", "mapa.jan.workers.dev", "https://", f"{WEB}/#heslo", "https://ja:x@mapa.dev", "http://localhost.evil.cz", ""):
+        for address in ("http://mapa.example.cz", "mapa.example.cz", "https://", f"{WEB}/#heslo", "https://ja:x@mapa.dev", "http://localhost.evil.cz", ""):
             before = self.tree(self.box)
             self.assertIn("Nic jsem nezměnil", self.setup("--web", address, code=2))
             self.assertEqual(before, self.tree(self.box), address)
@@ -315,27 +337,20 @@ class Web(Case):
             self.assertEqual(address, setup.web_address(address))
 
     def test_other_or_broken_key_file(self):
-        for text, said in ((json.dumps({"adresa": "https://jina.workers.dev", "klic": "k" * 43}), "jiná adresa"), ("{", "poškozený"),
+        for text, said in ((json.dumps({"adresa": "https://jina.example.cz", "klic": "k" * 43}), "jiná adresa"), ("{", "poškozený"),
                            (json.dumps({"adresa": WEB, "klic": "krátký"}), "poškozený")):
             self.key.write_text(text, encoding="utf-8")
             self.assertIn(said, self.setup("--web", WEB, code=1))
             self.assertEqual(text, self.key.read_text(encoding="utf-8"))
-        self.assertFalse(self.clip.exists() or self.link.exists())
+        self.assertFalse(self.log.exists() or self.link.exists())
 
-    def test_with_a_key_nothing_is_sent(self):
+    def test_the_map_is_made_when_there_is_none(self):
         self.file("secondbrain/pojmy/Voda.md", "---\nstatus: ok\n---\n- voda\n")
-        out = self.setup("--web", "http://127.0.0.1:9")         # finish would fail here
-        self.assertIn("Příkaz: python secondbrain/scripts/brain.py finish", out)
-        self.assertFalse((self.vault / "secondbrain/mapa.html").exists())
-
-    def test_clip_gets_the_key_through_stdin(self):
-        with mock.patch.object(setup.os, "name", "nt"), \
-                mock.patch.object(setup.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
-            self.assertTrue(setup.to_clipboard("tajny-klic"))
-        self.assertEqual(b"tajny-klic", run.call_args.kwargs["input"])
-        self.assertNotIn("tajny-klic", str(run.call_args.args))
-        with mock.patch.object(setup.subprocess, "run", side_effect=OSError):
-            self.assertFalse(setup.to_clipboard("tajny-klic"))
+        self.assertIn("Mapa z tvých pojmů je v secondbrain/mapa.html", self.setup("--web", WEB))
+        self.assertTrue((self.vault / "secondbrain/mapa.html").exists())
+        self.assertNotIn("brain.py finish", self.setup())
+        self.file("secondbrain/scripts/brain.py", "# old\n")
+        self.assertIn("Příkaz: python secondbrain/scripts/brain.py finish", self.setup())
 
 
 if __name__ == "__main__":

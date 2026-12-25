@@ -7,7 +7,7 @@ Ukázka s cizími daty: <https://asterdastar.github.io/Second-brain-test/>
 ## Kdo co vidí
 
 - **Google** vidí text zápisků při `/ingest` a text pojmů a deníku při `/ask` a `/make`. Bez toho AI nefunguje.
-- **Cloudflare** má na svých serverech pojmy a kresby z mapy. Nikdo cizí je bez hesla neotevře, ale firma sama by je technicky přečíst mohla. Nechceš to? Web nezapínej, mapa pak bude soubor `secondbrain/mapa.html` ve tvém počítači.
+- **Cloudflare** dá mapě adresu na internetu a nic neukládá. Web běží na tvém notebooku a bez hesla ho nikdo neotevře, data ale přes Cloudflare cestou projdou. Nechceš to? Web nezapínej a mapu otevírej ze souboru `secondbrain/mapa.html`.
 - **GitHub** nemá nic tvého, je tam jen nástroj a ukázka.
 - Mapa si při otevření bere z internetu písma, vzorce a model pro hledání. Tvůj text nikam neposílá.
 
@@ -30,15 +30,15 @@ Může tě jí provést AI: po kroku 2 otevři PowerShell v rozbalené složce, 
    ```
    Zkopíruje všechno na místo, nastaví, co AI smí, a vypíše předměty, které našel, a co ještě zbývá. Zkontroluj, že předměty sedí.
 4. **Ty:** v Obsidianu v nastavení Excalidraw zapni **Auto-export SVG**, **Keep the .SVG and/or .PNG filenames in sync with the drawing file** a **Excalidraw preview to match Obsidian theme**. Vypni **Export both dark- and light-themed image** a **Export image with theme**. Starší kresby otevři a něco v nich změň, jinak v mapě nebudou.
-5. **Ty, s nápovědou:** zapni web podle [obsidian/web/README.md](obsidian/web/README.md).
+5. **Ty, s nápovědou:** zapni web podle [obsidian/web/README.md](obsidian/web/README.md). Potřebuješ na to vlastní doménu. Všechno ostatní funguje i bez webu.
 6. **Ty:** podle [obsidian/antigravity/README.md](obsidian/antigravity/README.md) ověř, že AI nesmí do zápisků. Nevynechávej to.
 
-**Nová verze nástroje:** stáhni ZIP a spusť krok 3 znovu. Pojmy, `config.json` ani klíč se nezmění.
+**Nová verze nástroje:** stáhni ZIP a spusť krok 3 znovu. Když máš zapnutý web, notebook pak restartuj. Pojmy, `config.json` ani klíč se nezmění.
 
 ### Pro AI, která instalací provází
 
 - Jdi po jednom kroku a počkej, až člověk potvrdí, že sedí. Kroky označené **Ty** dělá člověk, ty mu jen řekni, kam kliknout.
-- Neotvírej `.secondbrain.json` ani `secondbrain-odkaz.txt` v uživatelské složce a nikdy si neříkej o klíč, heslo ani odkaz s heslem. Klíč dá skript člověku do schránky.
+- Neotvírej `.secondbrain.json` ani `secondbrain-odkaz.txt` v uživatelské složce a nikdy si neříkej o klíč, heslo, odkaz s heslem ani kód tunelu. Příkaz s kódem tunelu spouští člověk sám, mimo agy.
 - Ve vaultu nic neměň ručně. Zapisuje tam jen `setup.py`. Do složek se zápisky nezapisuj nikdy.
 - Soubor `settings.json` ve složce `.gemini/antigravity-cli` neupravuj ani nenahrazuj, to dělá `setup.py` nebo člověk.
 - Když něco vypadá jinak než v návodu, řekni to a nehádej.
@@ -56,8 +56,8 @@ Ve složce vaultu otevři PowerShell, napiš `agy` a pak:
 | `/resolve` | projde s tebou rozpory mezi zápisky |
 
 - Dlouhé zápisky bere po jednom. Když napíše, že něco zbývá, zavři agy, otevři ho znovu a pokračuj dalším `/ingest`.
-- Kresby AI nečte, v mapě ale jsou celé. Když jen něco dokreslíš, pošle to na web další `/ingest`, nebo bez limitu `python secondbrain/scripts/brain.py finish`.
-- Po `/ingest` mapu v prohlížeči obnov (F5), změna je tam asi do minuty.
+- Kresby AI nečte, v mapě ale jsou celé. Když jen něco dokreslíš, stačí mapu v prohlížeči obnovit.
+- Po `/ingest` mapu v prohlížeči obnov (F5).
 - AI občas něco vynechá. Co skript v pojmech nenašel, je v `secondbrain/index/chybi.md`.
 - Materiály jsou dočasné: maž je, jak chceš. Do mapy ani do odpovědí nejdou.
 
@@ -86,8 +86,9 @@ Na zkoušce s modelem **Gemini Helium (Low)** vzal zápisek s 20 000 znaky (40 p
 ## Když se něco pokazí
 
 - **AI pojem pokazila**: v `secondbrain/zalohy/` je zip se stavem před každým `/ingest` a `/resolve` a po nich, posledních 30. Otevři ten z doby před chybou, přetáhni pojem zpátky do `secondbrain/pojmy/` a spusť `finish` (dole). `state.json` vracej (do `secondbrain/index/`), jen když chceš, aby AI znovu prošla všechny zápisky od té doby. Stojí to limit. Je to jen krok zpět, ne záloha: když odejde disk, odejde i tohle.
-- **„Mapa: neuloženo“**: důvod je napsaný hned za tím. Na webu zůstala minulá mapa a další `finish` nebo `/ingest` ji pošle znovu.
+- **„Mapa: neuloženo“**: důvod je napsaný hned za tím. Zůstala minulá mapa a další `finish` nebo `/ingest` ji udělá znovu.
+- **Web nejde otevřít**: běží, jen když je notebook zapnutý a připojený. Další postup je v [obsidian/web/README.md](obsidian/web/README.md).
 - **Obrázek v mapě chybí nebo je starý**: `/ingest` napíše který. Otevři kresbu v Obsidianu, něco v ní změň a spusť `finish`.
 - **Špatný předmět**: přidej ke zdroji v `config.json` `"uroven": 2`, tedy kolikátá složka pod `slozka` je předmět.
 
-Bez AI a bez limitu, ve složce vaultu: `python secondbrain/scripts/brain.py scan` řekne, co čeká, a `python secondbrain/scripts/brain.py finish` udělá a pošle mapu znovu, třeba když pojem opravíš sám. Jak vypadá pojem: [format-pojmu.md](obsidian/.agents/skills/ingest/references/format-pojmu.md). Na Linuxu piš `python3` místo `python`.
+Bez AI a bez limitu, ve složce vaultu: `python secondbrain/scripts/brain.py scan` řekne, co čeká, a `python secondbrain/scripts/brain.py finish` udělá mapu znovu, třeba když pojem opravíš sám. Jak vypadá pojem: [format-pojmu.md](obsidian/.agents/skills/ingest/references/format-pojmu.md). Na Linuxu piš `python3` místo `python`.

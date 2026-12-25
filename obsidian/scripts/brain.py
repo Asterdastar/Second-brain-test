@@ -42,8 +42,8 @@ it is the first one that is not just a semester, a year or a class. In a source 
 
 mapa.html is scripts/index.html with the text of all concepts inside. Pictures are linked, not copied: ![[X]] shows
 X.svg (or X.png), which Excalidraw exports beside the drawing, wherever it lies in the vault.
-With ~/.secondbrain.json {"adresa", "klic"} (setup.py makes it) finish sends the page and its pictures to that website instead,
-see obsidian/web/worker.js. Nothing else goes to the internet, and nothing at all without that file.
+With ~/.secondbrain.json {"adresa", "klic"} (setup.py --web makes it, "port" is optional) server.py shows the same file on the
+private website. brain.py itself sends nothing anywhere, it only prints the address and says when server.py does not run.
 zalohy/DATE TIME.zip is the undo: the concepts before and after each run when they changed, the last 30.
 
 CONCEPT FILE secondbrain/pojmy/<name>.md, read by read_concept() and nowhere else:
@@ -67,18 +67,17 @@ or reported: ![[anything]], [[file.pdf]], a line [[název]] with "#vložit ..." 
 ````col and ```col-md blocks are not code. status: conflict needs a [[link]] in secondbrain/index/konflikty.md.
 """
 import argparse
-import gzip
 import hashlib
 import io
 import json
 import os
 import re
+import socket
 import sys
 import time
 import unicodedata
 import zipfile
 from collections import Counter
-from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import quote
@@ -93,7 +92,7 @@ PICTURES = (".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp")
 LOOK = re.compile(r'\s*(#{1,6}\s|#vložit\b|```|===|---\s*(~.*)?$|flexGrow=|type:\s*\w+\s*$|\[\[[^\]]*\]\]\s*$|"(?!label|value|title)\w+"\s*:)', re.I)
 CONTAINER = re.compile(r"(?<![a-z])(semestr|rocnik|pololeti|trida|skolni[\W_]*rok|predmety?)(?![a-z])|^([\d\W_]|zs|ls)+$")
 SCHOOL = re.compile(r"(?<![a-z])(skol|zapisk|poznamk)")     # a source of this name is no subject
-WEB_MAX = 25 * 1024 * 1024      # bytes of one picture, more does not fit in Cloudflare KV
+PORT = 8765             # of server.py, on this computer only
 PLACE = '<script type="application/json" id="vaultData"></script>'
 
 
@@ -685,71 +684,34 @@ def find_pictures(vault, concepts):
     return pictures, notices
 
 
-def web_key():
-    """(address, key) of the website, or None: then the map stays in the vault."""
+def web_settings():
+    """{"adresa", "klic", "port"} of the private website, or None: then the map is only the file in the vault."""
     path = os.environ.get("SECONDBRAIN_WEB") or os.path.expanduser("~/.secondbrain.json")
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
-        address, key = data["adresa"].strip().rstrip("/"), data["klic"].strip()
+        web = {"adresa": data["adresa"].strip().rstrip("/"), "klic": data["klic"].strip(), "port": data.get("port", PORT)}
     except FileNotFoundError:
         return None
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        address = key = ""
-    if (not re.fullmatch(r"https://[\w.-]+(:\d+)?|http://(127\.0\.0\.1|localhost)(:\d+)?", address, re.A)
-            or not re.fullmatch(r"[\w-]{32,}", key, re.A)):
+        web = {"adresa": "", "klic": "", "port": 0}
+    if (not re.fullmatch(r"https://[\w.-]+(:\d+)?|http://(127\.0\.0\.1|localhost)(:\d+)?", web["adresa"], re.A)
+            or not re.fullmatch(r"[\w-]{32,}", web["klic"], re.A) or type(web["port"]) is not int or not 0 < web["port"] < 65536):
         raise Stop(f"web: soubor {os.path.basename(path)} nejde přečíst, nebo v něm není správná „adresa“ (https://…) a „klic“")
-    return address, key
+    return web
 
 
-def upload(vault, address, key, pictures, make_page, notices):
-    """Pictures that are not there yet, then the page, then the old pictures go away. Safe to repeat after any failure."""
-    connection = (HTTPSConnection if address.startswith("https:") else HTTPConnection)(address.split("//")[1], timeout=60)
-
-    def ask(method, path, body=None):       # http.client follows no redirects, so the key stays with this server
-        try:
-            connection.request(method, path, body, {"Authorization": f"Bearer {key}", "User-Agent": "second-brain"})
-            answer = connection.getresponse()
-            data = answer.read()
-        except (OSError, HTTPException, ValueError, OverflowError):
-            raise Stop("web: server neodpovídá. Zkontroluj internet a adresu a zkus to znovu")
-        finally:
-            connection.close()
-        if answer.status == 200:
-            return data
-        raise Stop("web: klíč nesedí, KLIC v Cloudflare musí být stejný jako „klic“ v .secondbrain.json" if answer.status == 401 else
-                   "web: adresa přesměrovává jinam, oprav ji v .secondbrain.json" if 300 <= answer.status < 400 else
-                   f"web: server odpověděl chybou {answer.status}, zkus to znovu později")
-
+def web_runs(port):
+    """Whether server.py, and not another program, answers on this computer."""
     try:
-        there = {name for name in json.loads(ask("GET", "/seznam")) if re.fullmatch(r"[0-9a-f]{32}\.\w+", name, re.A)}
-    except (ValueError, TypeError):
-        raise Stop("web: na téhle adrese není web second brain, zkontroluj ji v .secondbrain.json")
-    urls = {}
-    for path in dict.fromkeys(pictures.values()):
-        try:
-            small = (vault.root / path).stat().st_size <= WEB_MAX
-            data = (vault.root / path).read_bytes() if small else b""
-        except OSError:
-            notices.append(f"{path}: nejde přečíst, na webu chybí")
-            continue
-        if not small:
-            notices.append(f"{path}: má víc než 25 MB, na webu chybí")
-            continue
-        name = hashlib.sha256(data).hexdigest()[:32] + Path(path).suffix.lower()
-        if name not in there:
-            ask("PUT", f"/o/{name}", data)
-            there.add(name)
-        urls[path] = f"o/{name}"
-    ask("PUT", "/mapa", gzip.compress(make_page(urls).encode("utf-8", "replace")))
-    try:
-        for name in sorted(there - {url[2:] for url in urls.values()}):
-            ask("DELETE", f"/o/{name}")
-    except Stop:
-        pass            # the next finish tries again
+        with socket.create_connection(("127.0.0.1", port), timeout=2) as line:
+            line.sendall(b"HEAD / HTTP/1.0\r\n\r\n")
+            return b"second-brain" in line.recv(1000)
+    except OSError:
+        return False
 
 
 def make_map(vault, last):
-    """The website with all concepts inside: online, or secondbrain/mapa.html for a double click, where pictures are only linked."""
+    """secondbrain/mapa.html = the page with all concepts inside, for server.py or a double click. Pictures stay where they are."""
     concepts = load_concepts(vault)
     kept = {f"pojmy/{c.file}": c.data for c in concepts}
     old = {name: data for name, data in last.items() if name.startswith("pojmy/")}
@@ -768,22 +730,18 @@ def make_map(vault, last):
         if page.count(PLACE) != 1:
             raise Stop("secondbrain/scripts/index.html je z jiné verze než brain.py, zkopíruj tam oba znovu")
 
-        def make_page(urls):
-            data = {"pojmy": {nfc(c.file): plain(c.data).decode("utf-8") for c in concepts},
-                    "obrazky": {embed: urls[path] for embed, path in pictures.items() if path in urls}}
-            data = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")       # </script> in a note stays a text
-            return page.replace(PLACE, PLACE.replace("></", f">{data}</"))
-
-        if web := web_key():
-            upload(vault, *web, pictures, make_page, notices)
-            result, text = {"ulozeno": True, "web": web[0]}, f"Mapa: {web[0]}"
-            try:
-                (vault.index.parent / "mapa.html").unlink(missing_ok=True)      # it would only get old
-            except OSError:
-                notices.append("secondbrain/mapa.html: je stará a nejde smazat, smaž ji")
-        else:
-            write(vault, "mapa.html", make_page({path: "../" + quote(path) for path in pictures.values()}))
-            result, text = {"ulozeno": True}, "Mapa: secondbrain/mapa.html"
+        data = {"pojmy": {nfc(c.file): plain(c.data).decode("utf-8") for c in concepts},
+                "obrazky": {embed: "../" + quote(path) for embed, path in pictures.items()}}
+        data = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")       # </script> in a note stays a text
+        write(vault, "mapa.html", page.replace(PLACE, PLACE.replace("></", f">{data}</")))
+        result, text = {"ulozeno": True}, "Mapa: secondbrain/mapa.html"
+        try:
+            if web := web_settings():
+                result["web"], text = web["adresa"], f"Mapa: {web['adresa']}"
+                if not web_runs(web["port"]):
+                    notices.insert(0, "web: server na tomhle počítači neběží, na internetu mapa není. Restartuj počítač, nebo spusť znovu setup.py s --web")
+        except Stop as e:
+            notices.insert(0, str(e))
     except Stop as e:
         result, text = {"ulozeno": False, "duvod": str(e)}, f"Mapa: neuloženo, {e}"
     notices = first_ten(notices)

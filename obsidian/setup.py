@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """setup.py - puts the second brain into an Obsidian vault; run again, it upgrades it. Python 3.10+, nothing to install.
 
-    python obsidian/setup.py "C:/cesta/k/vaultu" [--web https://neco.workers.dev]
+    python obsidian/setup.py "C:/cesta/k/vaultu" [--web https://mapa.tvojedomena.cz]
 
-Ours, replaced every time: GEMINI.md, our skills in .agents/skills, brain.py and index.html in secondbrain/scripts.
+Ours, replaced every time: GEMINI.md, our skills in .agents/skills, brain.py, server.py and index.html in secondbrain/scripts.
 His, never changed: notes, concepts, config.json, the key file, Antigravity settings that already exist (missing bans are added).
+With --web it also lets server.py start with Windows (one value in the registry under Run) and starts it.
 An AI may run this and read what it prints, so the web key and the password are never printed. It asks nothing.
 Exit code: 0 done, 1 done but something is left to repair, 2 nothing was changed.
 """
@@ -22,6 +23,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -76,7 +78,7 @@ def find_vault(text):
 def web_address(text):
     address = text.strip().rstrip("/")
     if not re.fullmatch(r"https://[\w.-]+(:\d+)?|http://(127\.0\.0\.1|localhost)(:\d+)?", address, re.A):      # as in brain.py
-        raise Stop("Adresa webu má vypadat takto: https://neco.workers.dev (začíná https a nic za ní není).")
+        raise Stop("Adresa webu má vypadat takto: https://mapa.tvojedomena.cz (začíná https a nic za ní není).")
     return address
 
 
@@ -110,6 +112,7 @@ def install(root):
     base = root / "secondbrain"
     config, record = base / "scripts/config.json", base / "scripts/GEMINI.sha256"
     sources = {root / "GEMINI.md": HERE / "GEMINI.md", base / "scripts/brain.py": HERE / "scripts/brain.py",
+               base / "scripts/server.py": HERE / "scripts/server.py",
                base / "scripts/index.html": HERE.parent / "index.html", config: HERE / "scripts/config.json"}
     skills = [p for p in sorted((HERE / ".agents").rglob("*")) if p.is_file()]
     sources |= {root / p.relative_to(HERE): p for p in skills}
@@ -247,16 +250,21 @@ def write_settings(places, sources, key_file):
 
 # ---------------------------------------------------------------- the web
 
-def to_clipboard(text):
-    """Windows only. The text goes through stdin, so it is not in the list of processes."""
-    if os.name != "nt":
+def start_with_windows(line):
+    """What Windows runs after he signs in; he can switch it off in Task Manager, Startup apps. It needs no admin."""
+    if os.name != "nt" or len(line) > 260:          # Windows runs no longer line from there
         return False
-    clip = os.environ.get("SystemRoot", "C:/Windows") + "/System32/clip.exe"
-    try:
-        return subprocess.run([clip], input=text.encode("ascii"), stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, timeout=10).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
+    import winreg
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as run:
+        winreg.SetValueEx(run, "Second brain", 0, winreg.REG_SZ, line)
+    return True
+
+
+def start(program):
+    """On its own, so that it stays when the window with setup.py closes."""
+    flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+    subprocess.Popen(program, cwd=Path.home(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     creationflags=flags, start_new_session=os.name != "nt")
 
 
 def connect_web(key_file, address):
@@ -273,7 +281,7 @@ def connect_web(key_file, address):
         if not re.fullmatch(r"[\w-]{32,}", key, re.A):
             raise ValueError
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        you(f"Soubor s klíčem {key_file} je poškozený. Smaž ho a spusť setup.py s --web znovu. Nový klíč pak dej i do Cloudflare.")
+        you(f"Soubor s klíčem {key_file} je poškozený. Smaž ho a spusť setup.py s --web znovu. Heslo k mapě pak bude nové.")
         return "bad"
     if known != address:
         you(f'V souboru {key_file} je jiná adresa webu. Přepiš v něm "adresa" na "{address}", klíč nech, a spusť setup.py s --web znovu.')
@@ -285,13 +293,27 @@ def connect_web(key_file, address):
         os.chmod(link, 0o600)
     DONE.append(f"{'Nový klíč pro web je' if result == 'new' else 'Klíč pro web už máš, zůstal stejný'}: {key_file}")
     DONE.append(f"Přímý odkaz na mapu je v souboru {link}")
-    if to_clipboard(key):
-        DONE.append("Klíč je ve schránce")
-        you("Klíč je ve schránce, vlož ho do Cloudflare jako KLIC (Secret, postup je v obsidian/web/README.md).")
-    else:
-        you(f"Otevři {key_file}, zkopíruj hodnotu klic bez uvozovek a vlož ji do Cloudflare jako KLIC (Secret, postup je v obsidian/web/README.md).")
     you(f"Odkaz ze souboru {link.name} otevři jednou v každém svém prohlížeči, pak už stačí adresa webu. Klíč ani odkaz nikomu neposílej, ani AI.")
     return result
+
+
+def serve(root):
+    """server.py starts now and at every sign-in, without a window. True when it runs."""
+    server, port = root / "secondbrain/scripts/server.py", brain.web_settings()["port"]
+    quiet = Path(sys.executable).with_name("pythonw.exe")
+    program = [str(quiet if quiet.is_file() else sys.executable), str(server)]
+    if os.name == "nt" and not quiet.is_file():
+        you("V Pythonu chybí pythonw.exe, web proto poběží v černém okně. Nech ho otevřené, stačí ho zmenšit na lištu.")
+    if not start_with_windows(subprocess.list2cmdline(program)):
+        you(f"Nastav si, ať se po přihlášení spustí: {subprocess.list2cmdline(program)}")
+    if not brain.web_runs(port):
+        start(program)
+    if any(brain.web_runs(port) or time.sleep(0.3) for _ in range(20)):
+        DONE.append(f"Web běží na tomhle počítači (http://127.0.0.1:{port}) a spustí se sám po každém přihlášení do Windows")
+        you(f"V Cloudflare nasměruj {brain.web_settings()['adresa']} na http://127.0.0.1:{port} (postup je v obsidian/web/README.md). Když už to máš, nic nedělej.")
+        return True
+    you("Web se nespustil. Zkus ve složce vaultu: python secondbrain/scripts/server.py a pošli, co vypíše.")
+    return False
 
 
 # ---------------------------------------------------------------- all of it
@@ -304,6 +326,8 @@ def set_up(args):
     changed = install(root)
     web = connect_web(key_file, address) if address else ""
     fine = web != "bad"
+    if web in ("new", "kept"):
+        fine = serve(root) and fine
     if not shutil.which("agy"):
         you("Příkaz agy tu nejde najít. Nainstaluj Antigravity CLI podle README a otevři nové okno PowerShellu.")
     if first:
@@ -319,7 +343,7 @@ def set_up(args):
     fine = write_settings(places, sources, key_file) and fine
 
     if any((root / "secondbrain/pojmy").glob("[!.]*.md")):
-        if not os.path.lexists(key_file) and not (root / "secondbrain/mapa.html").exists():
+        if not (root / "secondbrain/mapa.html").exists():
             made = run_brain(root, "finish")        # an older version made no map in the vault
             page = made.get("mapa", {})
             if page.get("ulozeno"):
@@ -327,7 +351,7 @@ def set_up(args):
             else:
                 command(f"Ve složce vaultu, až opravíš tohle: {page.get('duvod') or made.get('chyba')}", FINISH)
                 fine = False
-        elif changed or web == "new":
+        elif changed:
             command("Ve složce vaultu, obnoví mapu. Udělá to i příští /ingest.", FINISH)
 
     counts = result.get("pocty", {})
@@ -348,7 +372,7 @@ def main():
         stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(prog="setup.py", description="Nainstaluje nebo aktualizuje second brain ve vaultu.")
     parser.add_argument("vault", nargs="*", help="cesta k vaultu")
-    parser.add_argument("--web", metavar="ADRESA", help="adresa tvého webu, třeba https://neco.workers.dev")
+    parser.add_argument("--web", metavar="ADRESA", help="adresa tvého webu, třeba https://mapa.tvojedomena.cz")
     args, error = parser.parse_args(), ""
     try:
         code = set_up(args)

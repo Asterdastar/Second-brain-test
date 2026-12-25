@@ -1,27 +1,30 @@
-# Mapa na internetu (jednou, asi 10 minut)
+# Mapa na internetu (jednou, asi 15 minut)
 
-Web běží na Cloudflare: zdarma, bez platební karty a pořád online. Mapu otevře jen ten, kdo má heslo. `/ingest` ji pak posílá sám.
+Web běží na tvém notebooku a Cloudflare k němu dá jen adresu. Nic se nikam nenahrává, takže není žádný limit na místo. Mapu otevře jen ten, kdo má heslo.
 
-**Co je kde:** pojmy a kresby z mapy leží na serverech Cloudflare. Nikdo cizí je neotevře, ale firma sama by je technicky přečíst mohla. Celé zápisky tam nejdou.
+**Funguje, jen když je notebook zapnutý, připojený a ty jsi přihlášený ve Windows.** Zamčená obrazovka nevadí, spánek, vypnutí a odhlášení ano. Pak web ukáže chybu Cloudflare. Nic se tím neztratí, po zapnutí zase naběhne sám.
 
-1. Založ si účet na <https://dash.cloudflare.com/sign-up> a potvrď e-mail.
-2. **Workers & Pages**, **Create application**, **Start with Hello World!**, **Get started**. Pojmenuj ho třeba `mapa` a dej **Deploy**. Zkopíruj si jeho adresu, končí na `.workers.dev`.
-3. V PowerShellu v rozbalené složce spusť (cestu a adresu napiš svoje):
+**Potřebuješ vlastní doménu** (platí se ročně). Účet na Cloudflare i tunel jsou zdarma.
+
+1. **Doména:** založ si účet na <https://dash.cloudflare.com/sign-up> a přidej do něj svou doménu s plánem Free. Když je koupená jinde, Cloudflare ti ukáže, jaké nameservery u prodejce nastavit. Počkej, až u ní bude **Active**, může to trvat i den.
+2. **Web na notebooku:** v PowerShellu v rozbalené složce spusť (cestu a doménu napiš svoje):
    ```powershell
-   python obsidian/setup.py "C:/cesta/k/vaultu" --web https://mapa.TVOJE.workers.dev
+   python obsidian/setup.py "C:/cesta/k/vaultu" --web https://mapa.tvojedomena.cz
    ```
-   Klíč ti dá do schránky (`Ctrl+V`). Odkaz na mapu i s heslem uloží do `secondbrain-odkaz.txt` ve tvé uživatelské složce. Když schránku mezitím přepíšeš, spusť příkaz znovu, klíč zůstane stejný.
-4. V Cloudflare **Storage & databases**, **Workers KV**, **Create instance**, jméno `mapa`, **Create**.
-5. Zpátky ve svém Workeru:
-   - **Bindings**, **Add binding**, **KV namespace**: jméno `MAPA`, úložiště `mapa`.
-   - **Settings**, **Variables and Secrets**, **Add**: typ **Secret**, jméno `KLIC`, hodnotu vlož ze schránky. Dej **Deploy**.
-   - **Edit code**: v PowerShellu v rozbalené složce napiš `notepad obsidian/web/worker.js`, zkopíruj všechno (`Ctrl+A`, `Ctrl+C`), v editoru Cloudflare všechno smaž, vlož (`Ctrl+V`) a dej **Deploy**.
-6. Otevři odkaz ze souboru `secondbrain-odkaz.txt`, klidně i v mobilu. V každém prohlížeči stačí jednou, pak už jen adresa webu. Dokud nemáš žádné pojmy, napíše „Mapa tu ještě není“. To je správně, mapu pošle první `/ingest`. Když už pojmy máš, spusť ve složce vaultu `python secondbrain/scripts/brain.py finish`, má vypsat `Mapa:` a adresu webu. Změna se na webu ukáže asi do minuty.
+   Web se hned spustí a pak naběhne po každém přihlášení, bez okna. Na <http://127.0.0.1:8765> uvidíš políčko na heslo. Pak notebook restartuj, přihlas se a otevři tu adresu znovu. Když tam políčko není, pošli screenshot.
+3. **Tunel:** spusť `winget install Cloudflare.cloudflared -e`. V Cloudflare pak otevři **Networking**, **Tunnels**, **Create a tunnel**, pojmenuj ho `notebook` a vyber **Windows**. Příkaz, který končí dlouhým kódem (`cloudflared.exe service install …`), zkopíruj do **nového** PowerShellu spuštěného **jako správce**. Počkej, až se tunel připojí.
+4. **Adresa:** u tunelu **Routes**, **Add route**, **Published application**. Subdomain `mapa`, Domain tvoje doména, Service URL přesně `http://127.0.0.1:8765`. Dej **Add route**.
+5. **Jen šifrovaně:** u domény **SSL/TLS**, **Edge Certificates**, zapni **Always Use HTTPS**.
+6. Otevři odkaz ze souboru `secondbrain-odkaz.txt` ve své uživatelské složce, klidně i v mobilu. V každém prohlížeči stačí jednou, pak už jen adresa webu. Dokud nemáš žádné pojmy, napíše „Mapa tu ještě není“. To je správně, mapu udělá první `/ingest`.
 
-Na cizím nebo školním počítači otevírej odkaz jen v anonymním okně. Jinak tam mapa zůstane otevřená rok.
+**Aby notebook neusnul:** v nastavení Windows, **Systém**, **Napájení a baterie**, dej u zapojeného do zásuvky uspání na **Nikdy**. Když ho zavíráš, nastav i zavření víka na **Nedělat nic**.
 
-**Klíč nikam neposílej, ani AI.** Kdo ho má, může mapu přepsat i číst. Kdo má jen odkaz, může ji jen číst. Když ti uteče, smaž soubor `.secondbrain.json` ve své uživatelské složce a udělej znovu krok 3 a v kroku 5 jen `KLIC`. Staré heslo tím přestane platit.
+## Co je dobré vědět
 
-Vlastní server později: stačí, aby uměl totéž co [worker.js](worker.js), a jeho adresu napsat do `.secondbrain.json`.
+- **Co se z notebooku dá otevřít:** jen mapa a kresby, které v ní jsou. Zápisky, deník ani materiály ne. Cloudflare nic z toho neukládá, ale data přes něj cestou projdou.
+- **Cizí nebo školní počítač:** odkaz otevírej jen v anonymním okně. Jinak tam mapa zůstane otevřená rok.
+- **Klíč, odkaz s heslem ani kód tunelu nikam neposílej, ani AI.** Když ti heslo uteče, smaž `.secondbrain.json` ve své uživatelské složce a spusť znovu krok 2. Staré heslo přestane platit hned. Když uteče kód tunelu, smaž tunel a udělej kroky 3 a 4 znovu.
+- **Web nejde:** otevři na notebooku <http://127.0.0.1:8765>. Když tam políčko na heslo není (třeba po nové verzi Pythonu), spusť znovu krok 2. Když tam je, podívej se v Cloudflare, jestli je tunel **Healthy**.
+- **Vypnout web:** v Cloudflare smaž tunel. Ve Správci úloh, **Aplikace po spuštění**, vypni `Second brain` (může tam být jako Python) a restartuj.
 
-Názvy tlačítek jsou podle dokumentace Cloudflare z 25. 12. 2026. Vyzkoušené je to jen na počítači s náhradním serverem, na Cloudflare ještě ne. Kdyby něco nesedělo, pošli screenshot.
+Názvy tlačítek jsou podle dokumentace Cloudflare z 25. 12. 2026. Web je vyzkoušený na počítači, s Cloudflare a opravdovou doménou ještě ne. Kdyby něco nesedělo, pošli screenshot, ale bez kódu tunelu.
