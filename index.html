@@ -2042,6 +2042,8 @@
   <script type="application/json" id="vaultData"></script>
   <script>
     "use strict";
+    // the link to the private website carries the password after #; it must not stay in the address bar
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
 
     /* =====================================================================
        Local Semantic Search Constants (Transformers.js + Multilingual E5 Small)

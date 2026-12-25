@@ -1,5 +1,8 @@
 """Every command runs on a made-up vault in a temporary folder, and after each one Škola/ and _DATA/ are
-compared: same names, bytes and times. BRAIN_DIR may point to another folder with brain.py and config.json."""
+compared: same names, bytes and times. BRAIN_DIR may point to another folder with brain.py and config.json.
+SECONDBRAIN_WEB always names a file in the temporary folder, so the real key and the real website are never touched."""
+import gzip
+import hashlib
 import importlib.util
 import json
 import os
@@ -8,16 +11,19 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import unicodedata
 import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 from urllib.parse import unquote
 
 SCRIPTS = Path(os.environ.get("BRAIN_DIR", Path(__file__).resolve().parents[2] / "obsidian" / "scripts"))
 SAMPLE = Path(__file__).with_name("sample_note.md").read_text(encoding="utf-8")   # the user's own format
+os.environ["SECONDBRAIN_WEB"] = str(Path(tempfile.gettempdir(), "brain-test-no-key", "x.json"))    # setUp gives each test its own
 sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("brain", SCRIPTS / "brain.py")
 brain = importlib.util.module_from_spec(spec)
@@ -29,6 +35,10 @@ class Case(unittest.TestCase):
     def setUp(self):
         self.box = Path(tempfile.mkdtemp(prefix="brain-test-"))
         self.addCleanup(self.remove)
+        self.key = self.box / "klíč.json"
+        patch = mock.patch.dict(os.environ, {"SECONDBRAIN_WEB": str(self.key)})
+        patch.start()
+        self.addCleanup(patch.stop)
         self.vault = self.box / "OneDrive - Škola č. 1" / "Můj vault"
         self.index = self.vault / "secondbrain" / "index"
         self.script = self.vault / "secondbrain" / "scripts" / "brain.py"
@@ -77,6 +87,9 @@ class Case(unittest.TestCase):
         self.assertEqual(run.returncode, code, run.stdout + run.stderr)
         return json.loads(run.stdout)
 
+    def config(self, *sources):
+        self.file("secondbrain/scripts/config.json", json.dumps({"zdroje": [{"nazev": "x", **s} for s in sources]}))
+
     def scan(self, code=0):
         data = self.brain("scan", "--limit", "0", code=code)
         return {kind: data.get(kind, []) for kind in ("nova", "zmenena", "presunuta", "smazana", "necitelne")}
@@ -107,7 +120,7 @@ class Safety(Case):
             '        with open(temporary, "wb") as f:', '        with zipfile.ZipFile(memory, "w", zipfile.ZIP_DEFLATED) as z:'])
         self.assertEqual(re.findall(r".*\bput\(.*|.*\.unlink\(.*", code), [
             "def put(target, data):", '    put(target, data if isinstance(data, bytes) else data.encode("utf-8", "replace"))',
-            "            old.unlink(missing_ok=True)"])
+            "            old.unlink(missing_ok=True)", '                (vault.index.parent / "mapa.html").unlink(missing_ok=True)      # it would only get old'])
         self.assertEqual(set(re.findall(r'\bwrite\(vault, f?"(.*?)[".{]', code)), {"index/scan", "index/state", "index/pojmy", "index/chybi", "mapa", "zalohy/"})
 
     def test_index_is_no_way_out(self):
@@ -325,6 +338,328 @@ class Map(Case):
     def test_the_real_page_has_the_place(self):
         page = (SCRIPTS.parents[1] / "index.html").read_text(encoding="utf-8")
         self.assertEqual(page.count(brain.PLACE), 1)
+
+    def test_a_school_drawing_wins_over_a_private_one_of_the_same_name(self):
+        self.file("Osobní/schéma.svg", "<svg/>")
+        self.file("Škola/Biologie/Buňky/schéma.svg", "<svg/>")
+        self.concept("Buňka", "![[schéma]]")
+        self.brain("finish")
+        self.assertIn("Biologie", self.inside()["obrazky"]["schéma"].replace("%20", " "))
+
+
+class Server(BaseHTTPRequestHandler):
+    """The website by the contract. server.answer = {(method, path or its beginning): (status, headers, body)} breaks it."""
+    def do(self):
+        server, body = self.server, self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        server.asked.append((self.command, self.path))
+        server.agents.add(self.headers.get("User-Agent"))
+        broken = next((a for (method, path), a in server.answer.items() if method == self.command and self.path.startswith(path)), None)
+        if broken == "cut":
+            return self.connection.close()
+        status, headers, answer = broken or (200, {}, b"ok")
+        if not broken and self.headers.get("Authorization") != f"Bearer {server.key}":
+            status, answer = 401, b"no"
+        elif not broken and self.command == "PUT":
+            server.files[self.path] = body
+        elif not broken and self.command == "DELETE":
+            del server.files[self.path]
+        elif not broken:
+            answer = json.dumps([name[3:] for name in server.files if name.startswith("/o/")]).encode()
+        self.send_response(status)
+        for name, value in {**headers, "Content-Length": str(len(answer))}.items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(answer)
+
+    do_GET = do_PUT = do_DELETE = do
+
+    def log_message(self, *_):
+        pass
+
+
+class Web(Case):
+    KEY = "tajny-klic_" + "x" * 32
+
+    def setUp(self):
+        super().setUp()
+        self.server = self.start()
+        self.address = f"http://127.0.0.1:{self.server.server_port}"
+        self.keep(self.address)
+        self.concept("ATP", "![[kresba 1]] ![[foto.png]]")
+        self.drawing = self.file("_DATA/kresba 1.svg", "<svg>1</svg>")
+        self.file("_DATA/foto.PNG", b"png")
+
+    def start(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
+        server.files, server.asked, server.answer, server.agents, server.key = {}, [], {}, set(), self.KEY
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server
+
+    def keep(self, address, key=KEY):
+        self.key.write_text(json.dumps({"adresa": address, "klic": key}), encoding="utf-8")
+
+    @staticmethod
+    def name(data, ext):
+        return f"/o/{hashlib.sha256(data).hexdigest()[:32]}.{ext}"
+
+    def finish(self, *idents, code=0):
+        """What finish says and what it asked the server for; the key is in no output, with --json or without."""
+        self.server.asked.clear()
+        outputs = []
+        for args in (["--json"], []):
+            run = subprocess.run([sys.executable, str(self.script), "finish", *idents, *args], capture_output=True, encoding="utf-8", timeout=60)
+            self.assertEqual(run.returncode, code, run.stdout + run.stderr)
+            self.assertNotIn(self.KEY, run.stdout + run.stderr)
+            self.assertEqual(run.stderr, "")
+            outputs.append(run.stdout)
+            asked = asked if args == [] else list(self.server.asked)
+        return json.loads(outputs[0]), asked
+
+    def fails(self, reason):
+        data, asked = self.finish(code=1)
+        self.assertFalse(data["mapa"]["ulozeno"])
+        self.assertTrue(data["mapa"]["duvod"].startswith("web: "), data)
+        self.assertIn(reason, data["mapa"]["duvod"])
+        return asked
+
+    def test_first_upload_then_only_what_is_new(self):
+        old = self.file("secondbrain/mapa.html", "stará")
+        svg, png = self.name(b"<svg>1</svg>", "svg"), self.name(b"png", "png")
+        data, asked = self.finish()
+        self.assertEqual(data["mapa"], {"ulozeno": True, "web": self.address})
+        self.assertEqual(asked, [("GET", "/seznam"), ("PUT", svg), ("PUT", png), ("PUT", "/mapa")])
+        self.assertFalse(old.exists())
+        self.assertEqual((self.server.files[svg], self.server.files[png], self.server.agents), (b"<svg>1</svg>", b"png", {"second-brain"}))
+        page = gzip.decompress(self.server.files["/mapa"]).decode("utf-8")
+        inside = json.loads(page.split('id="vaultData">')[1].split("</script>")[0])
+        self.assertEqual(inside["obrazky"], {"kresba 1": svg[1:], "foto.png": png[1:]})
+        self.assertIn("![[kresba 1]]", inside["pojmy"]["ATP.md"])
+        self.assertEqual(self.finish()[1], [("GET", "/seznam"), ("PUT", "/mapa")])
+        self.drawing.write_bytes(b"<svg>2</svg>")
+        new = self.name(b"<svg>2</svg>", "svg")
+        self.assertEqual(self.finish()[1], [("GET", "/seznam"), ("PUT", new), ("PUT", "/mapa"), ("DELETE", svg)])
+        self.assertEqual(set(self.server.files), {"/mapa", new, png})
+
+    def test_each_picture_is_read_once(self):
+        self.concept("ADP", "![[kresba 1]] ![[_DATA/kresba 1.svg]]")
+        read, seen = Path.read_bytes, []
+        with mock.patch.object(Path, "read_bytes", lambda path: seen.append(path.name) or read(path)):
+            data = brain.make_map(brain.find_vault(self.script), {})[1]
+        self.assertTrue(data["mapa"]["ulozeno"])
+        self.assertEqual((seen.count("kresba 1.svg"), seen.count("foto.PNG")), (1, 1))
+
+    def test_failures_are_one_sentence_and_the_next_finish_repairs_them(self):
+        ident = self.scan()["nova"][0]["id"]
+        old = self.file("secondbrain/mapa.html", "stará")
+        other = self.start()
+        for method, path in (("GET", "/seznam"), ("PUT", "/o/"), ("PUT", "/mapa")):
+            for answer, reason in (((500, {}, b"<html>x"), "chybou 500"), ("cut", "neodpovídá"), ((401, {}, b""), "klíč nesedí"),
+                                   ((302, {"Location": f"http://127.0.0.1:{other.server_port}/x"}, b""), "přesměrovává")):
+                self.server.answer = {(method, path): answer}
+                self.assertEqual(self.fails(reason)[-1][0], method)
+                self.assertNotIn("/mapa", self.server.files)
+        self.assertEqual(other.asked, [])                   # the key did not travel
+        for body in (b"<html>", b"{\"a\": 1}x", b"5", b"[1]", b"\xff"):
+            self.server.answer = {("GET", "/seznam"): (200, {}, body)}
+            self.assertEqual(self.fails("není web second brain"), [("GET", "/seznam")])
+        self.server.answer = {("PUT", "/mapa"): (500, {}, b"")}
+        self.assertEqual(self.finish(ident, code=1)[0]["oznaceno"], 1)
+        self.assertScan()                                   # the note is done all the same
+        self.assertTrue(old.exists())
+        self.server.answer = {}
+        self.assertEqual(self.finish()[1], [("GET", "/seznam"), ("PUT", "/mapa")])      # the pictures were there already
+        self.assertFalse(old.exists())
+
+    def test_old_picture_that_cannot_be_deleted_does_not_matter(self):
+        old = "/o/" + "0" * 32 + ".svg"
+        self.server.files[old] = b""
+        for answer in ((500, {}, b""), "cut"):
+            self.server.answer = {("DELETE", "/o/"): answer}
+            data, asked = self.finish()
+            self.assertEqual((data["mapa"]["ulozeno"], asked[-2:]), (True, [("PUT", "/mapa"), ("DELETE", old)]))
+
+    def test_wrong_key_and_server_down(self):
+        self.keep(self.address, "y" * 43)
+        self.assertEqual(self.fails("klíč nesedí"), [("GET", "/seznam")])
+        self.keep("http://127.0.0.1:1")
+        self.fails("neodpovídá")
+        for address in ("http://127.0.0.1:99999", f"https://{'a' * 70}.cz"):       # such a name is refused before anyone is asked
+            self.keep(address)
+            self.fails("neodpovídá")
+        self.assertFalse((self.vault / "secondbrain/mapa.html").exists())
+
+    def test_wrong_key_file(self):
+        good = {"adresa": self.address, "klic": self.KEY}
+        for bad in ("", "[]", '{"adresa": "https://x.cz"}', "\ud800", *(json.dumps({**good, **change}) for change in (
+                {"adresa": "http://x.workers.dev"}, {"adresa": f"https://{self.KEY}@x.cz"}, {"adresa": "https://x.cz/a?b"}, {"adresa": 1},
+                {"adresa": "http://127.0.0.1.x.cz"}, {"klic": self.KEY + "\r\nX: y"}, {"klic": self.KEY + "ě"}, {"klic": "krátký"}, {"klic": None}))):
+            self.key.write_bytes(bad.encode("utf-8", "surrogatepass"))
+            self.assertEqual(self.fails("nejde přečíst, nebo v něm není správná"), [])
+        self.assertFalse((self.vault / "secondbrain/mapa.html").exists())
+        self.key.write_text("\ufeff" + json.dumps({**good, "adresa": self.address + "/ "}), encoding="utf-8")       # from Notepad
+        self.assertEqual(self.finish()[0]["mapa"]["web"], self.address)
+
+    def test_without_the_key_file_all_stays_at_home(self):
+        self.key.unlink()
+        data, asked = self.finish()
+        self.assertEqual((data["mapa"], asked), ({"ulozeno": True}, []))
+        self.assertIn("../_DATA/kresba%201.svg", (self.vault / "secondbrain/mapa.html").read_text(encoding="utf-8"))
+
+    def test_too_big_picture_is_said_and_left_out(self):
+        with open(self.drawing, "wb") as f:
+            f.truncate(25 * 1024 * 1024 + 1)
+        data, asked = self.finish()
+        self.assertEqual(data["upozorneni"], ["_DATA/kresba 1.svg: má víc než 25 MB, na webu chybí"])
+        self.assertEqual(asked, [("GET", "/seznam"), ("PUT", self.name(b"png", "png")), ("PUT", "/mapa")])
+        self.assertNotIn(b'"kresba 1":', gzip.decompress(self.server.files["/mapa"]))
+
+    def test_a_picture_of_the_diary_does_not_get_online(self):
+        self.config({"slozka": "Škola"}, {"slozka": "Deník", "mapa": False})
+        self.drawing.unlink()
+        self.file("Deník/kresba 1.svg", "<svg>soukromé</svg>")
+        data, asked = self.finish()
+        self.assertEqual(data["upozorneni"], ["ATP.md: ![[kresba 1]] v mapě chybí, nemá obrázek"])
+        self.assertEqual(len(asked), 3)
+
+
+class Sources(Case):
+    DIARY = {"slozka": "Laboratorní deník", "mapa": False}
+
+    def subjects(self):
+        return {n["cesta"]: n.get("predmet") for n in self.scan()["nova"]}
+
+    def test_subject_from_the_folder(self):
+        for path in ("Biochemie/2. semestr/a", "1. Ročník/ZS 2026/Fyzika/x/b", "2026-27/Školní rok 26/Předměty/Třída 3/Dějiny/c", "2. POLOLETÍ/d", "e",
+                     "Semestrální práce/f", unicodedata.normalize("NFD", "Ročník 1/Chemie/g")):
+            self.note(f"{path}.md", "x")
+        self.assertEqual({unicodedata.normalize("NFC", k)[6:-3].split("/")[-1]: v for k, v in self.subjects().items()}, {
+            "Buňka": "Bio", "a": "Biochemie", "b": "Fyzika", "c": "Dějiny", "d": None, "e": None, "f": "Semestrální práce", "g": "Chemie"})
+        self.config({"slozka": "Škola/Biochemie"}, {"slozka": "Škola/2. POLOLETÍ"}, {"slozka": "Škola/1. Ročník", "uroven": 1})
+        self.assertEqual(self.subjects(), {"Škola/Biochemie/2. semestr/a.md": "Biochemie", "Škola/2. POLOLETÍ/d.md": None,
+                                           "Škola/1. Ročník/ZS 2026/Fyzika/x/b.md": "ZS 2026"})
+        self.config({"slozka": "Škola", "uroven": 3})
+        self.assertEqual({v for v in self.subjects().values()}, {None, "Fyzika", "Předměty"})
+
+    def test_field_from_the_header(self):
+        self.process_all()
+        for name, header in (("a", "Obor: [Genetika, Cytologie]\nPředmět: Bio"), ("b", "obor:\nPředmět:\n  - Biologie"), ("c", "Předmět: Fyzika"), ("d", "x: y")):
+            self.note(f"{name}.md", f"---\n{header}\n---\ntext\n")
+        self.assertEqual([n.get("obor") for n in self.scan()["nova"]], [["Genetika", "Cytologie"], ["Biologie"], ["Fyzika"], None])
+        self.process_all()
+        self.note("a.md", "---\nObor: Botanika\n---\ntext\n")
+        self.assertEqual(self.scan()["zmenena"][0]["obor"], ["Botanika"])
+
+    def test_only_one_subject(self):
+        for name in ("Chemie/stará", "Chemie/pryč", "Bio/pryč"):
+            self.note(f"{name}.md", name)
+        self.process_all()
+        (self.vault / "Škola/Chemie/stará.md").rename(self.vault / "Škola/Bio/přesunutá.md")
+        (self.vault / "Škola/Chemie/pryč.md").unlink()
+        (self.vault / "Škola/Bio/pryč.md").unlink()
+        for name in ("Organická chemie/a", "Organická chemie/b", "Bio/c"):
+            self.note(f"{name}.md", name)
+        self.note("Bio/kresba.md", DRAWING)
+        data = self.brain("scan", "--jen", "CHEMIE", "--limit", "1")
+        self.assertEqual(([n["cesta"] for n in data["presunuta"]], "smazana" in data, "nova" in data, data["ceka"]["zapisku"], "kresby" in data),
+                         (["Škola/Bio/přesunutá.md"], False, False, 3, False))
+        self.assertEqual(data["pocty"], {"presunuta": 1, "smazana": 1, "zmenena": 0, "nova": 2, "beze_zmeny": 0, "vynechano": 0})
+        data = self.brain("scan", "--jen", "organicka", "chemie")
+        self.assertEqual([n["cesta"] for n in data["nova"]], ["Škola/Organická chemie/a.md", "Škola/Organická chemie/b.md"])
+        self.brain("done", *[n["id"] for n in data["nova"]])
+        self.assertEqual(self.brain("scan", "--jen", "nic")["pocty"]["nova"], 0)
+        self.assertScan(nova=["Bio/c.md"], presunuta=["Bio/přesunutá.md"], smazana=["Bio/pryč.md", "Chemie/pryč.md"])
+
+    def test_a_note_moved_out_of_the_subject_is_not_deleted(self):
+        self.process_all()
+        (self.vault / "Škola/Fyzika").mkdir()
+        (self.vault / "Škola/Bio/Buňka.md").rename(self.vault / "Škola/Fyzika/Buňka.md")
+        data = self.brain("scan", "--jen", "bio")
+        self.assertEqual((data["pocty"]["smazana"], data["presunuta"][0]["cesta"]), (0, "Škola/Fyzika/Buňka.md"))
+
+    def test_source_that_is_not_in_the_map(self):
+        self.note("Deník/a.md", "# Titrace\nneutralizace 1543\n")
+        self.process_all()
+        self.concept("ATP")
+        state = (self.index / "state.json").read_bytes()
+        self.file("Laboratorní deník/b.md", "# Pokus\nzápis\n")
+        self.note("Deník/Projekt/c.md", "# Projekt\n")
+        self.config({"slozka": "Škola"}, {"slozka": unicodedata.normalize("NFD", "škola/deník"), "mapa": False}, self.DIARY,
+                    {"slozka": "Škola/Deník/Projekt"}, {"slozka": "Není", "mapa": False})
+        self.note("Deník/nový.md", "# Pokus\n")
+        self.assertScan(nova=["Deník/Projekt/c.md"])                # nothing looks deleted
+        self.assertEqual(self.brain("scan")["pocty"]["beze_zmeny"], 1)
+        (self.vault / "Škola/Deník/a.md").unlink()
+        self.assertScan(nova=["Deník/Projekt/c.md"])
+        self.brain("finish")
+        self.assertEqual((self.index / "state.json").read_bytes(), state)
+        self.assertFalse((self.index / "chybi.md").exists())
+        self.assertEqual(len(self.brain("find", "projekt", "pokus", "--zapisky")["zapisky"]), 1)       # the inner source is in the map
+        shutil.rmtree(self.vault / "Škola/Deník")
+        self.config({"slozka": "Škola"}, {"slozka": "škola/deník", "mapa": False})
+        self.assertScan()
+
+    def test_wrong_sources_are_said(self):
+        self.config(self.DIARY)
+        self.assertIn("žádná složka", self.brain("scan", code=2)["chyba"])
+        for bad in ({"mapa": "false"}, {"mapa": 0}, {"uroven": 0}, {"uroven": "2"}, {"uroven": True}):
+            self.config({"slozka": "Škola"}, {"slozka": "Škola/Bio", **bad})
+            self.assertIn("smí být", self.brain("scan", code=2)["chyba"])
+
+    def test_find_in_the_diary(self):
+        self.config({"slozka": "Škola"}, self.DIARY)
+        self.note("Bio/Titrace.md", "titrace ve škole")
+        self.concept("Titrace", "měření koncentrace")
+        self.assertEqual(self.brain("find", "titrace", "--zapisky")["zapisky"], [])     # the folder is not there
+        self.file("Laboratorní deník/2026-12-01.md", "---\ntags: x\n---\n# Den\n\n## Titrace\n\n- odměřil jsem  **HCl**\n- indikátor\n\n## Úklid\numyl jsem kádinky\n")
+        self.file("Laboratorní deník/2026-12-05.md", "Titrace bez nadpisu\r\n")
+        self.file("Laboratorní deník/2025/leden.md", "# Titrace\nstará\n")
+        self.file("Laboratorní deník/kresba.md", DRAWING + "titrace")
+        data = self.brain("find", "TITRAC", "hcl", "--zapisky")
+        self.assertEqual(data["zapisky"], ["Laboratorní deník/2026-12-01.md 6-10: Den > Titrace > - odměřil jsem **HCl**",
+                                           "Laboratorní deník/2026-12-05.md 1-1: Titrace bez nadpisu",
+                                           "Laboratorní deník/2025/leden.md 1-2: Titrace > stará"])
+        plain = self.brain("find", "TITRAC", "hcl")
+        self.assertEqual(plain, {k: v for k, v in data.items() if k != "zapisky"})
+        self.assertEqual(plain["pojmy"], ["Titrace.md: měření koncentrace"])
+        self.assertEqual(len(self.brain("find", "2026-12-01", "--zapisky")["zapisky"]), 2)          # the date is in the name
+
+    def test_long_and_many_parts_of_the_diary(self):
+        self.config({"slozka": "Škola"}, self.DIARY)
+        self.file("Laboratorní deník/a.md", "# Měření\n" + "\n".join(f"řádek {i}" for i in range(2, 200)) + "\nzlato\n")
+        self.assertEqual(self.brain("find", "zlato", "--zapisky")["zapisky"], ["Laboratorní deník/a.md 161-200: Měření > řádek 161"])
+        for i in range(12):
+            self.file(f"Laboratorní deník/2026-01-{i + 10}.md", "zlato\n")
+        found = self.brain("find", "zlato", "--zapisky")["zapisky"]
+        self.assertEqual((len(found), found[0]), (8, "Laboratorní deník/a.md 161-200: Měření > řádek 161"))
+        self.assertEqual(found[1], "Laboratorní deník/2026-01-21.md 1-1: zlato")
+
+    def test_unreadable_diary_is_said(self):
+        self.config({"slozka": "Škola"}, self.DIARY)
+        self.file("Laboratorní deník/a.md", "zlato")
+        with mock.patch.object(brain, "read_note", side_effect=PermissionError):
+            code, data, _ = brain.find(brain.find_vault(self.script), ["zlato"], True)
+        self.assertEqual((code, data["zapisky"], data["necitelne"]), (1, [], ["Laboratorní deník/a.md"]))
+
+    def test_materials_are_never_a_source(self):
+        self.config({"slozka": "Škola"}, self.DIARY)
+        self.file("secondbrain/materialy/2026-12-01 kartičky.md", "# Smyšlenka\nsmyšlený fakt ![[x]]\n")
+        self.file("secondbrain/materialy/x.svg", "<svg/>")
+        self.concept("ATP", "![[x]]")
+        self.assertScan(nova=["Bio/Buňka.md"])
+        data = self.brain("find", "smyšlen", "--zapisky")
+        self.assertEqual((data["pojmy"], data["zapisky"]), ([], []))
+        self.assertEqual(self.brain("finish")["upozorneni"], ["ATP.md: ![[x]] v mapě chybí, nemá obrázek"])
+        self.assertNotIn("smyšlen", (self.vault / "secondbrain/mapa.html").read_text(encoding="utf-8").lower())
+
+    def test_a_material_gets_a_free_name(self):
+        day = time.strftime("%Y-%m-%d")
+        self.assertNotIn("soubor", self.brain("find", "x"))
+        self.assertEqual(self.brain("find", "x", "--material")["soubor"], f"secondbrain/materialy/{day} 1")
+        for name in ("2020-01-01 7 staré", f"{day} 1 a", f"{day} 10 b", f"{day} bez čísla"):
+            self.file(f"secondbrain/materialy/{name}.md", "text")
+        self.assertEqual(self.brain("find", "x", "--zapisky", "--material")["soubor"], f"secondbrain/materialy/{day} 11")
 
 
 class Everyday(Case):

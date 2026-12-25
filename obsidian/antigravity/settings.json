@@ -4,12 +4,17 @@
   "permissions": {
     "allow": [
       "write_file(C:/CESTA/K/VAULTU/secondbrain/pojmy)",
+      "write_file(C:/CESTA/K/VAULTU/secondbrain/materialy)",
       "write_file(C:/CESTA/K/VAULTU/secondbrain/index/konflikty.md)",
-      "command(regex:python secondbrain/scripts/brain\\.py( [\\p{L}\\p{N}_-]+)+)"
+      "command(regex:python secondbrain/scripts/brain\\.py scan( [\\p{L}\\p{N}_-]+)+)",
+      "command(regex:python secondbrain/scripts/brain\\.py find( [\\p{L}\\p{N}_-]+)+)",
+      "command(regex:python secondbrain/scripts/brain\\.py finish( [\\p{L}\\p{N}_-]+)+)"
     ],
     "deny": [
       "write_file(C:/CESTA/K/VAULTU/Škola)",
-      "read_file(C:/CESTA/K/VAULTU/_DATA)"
+      "read_file(C:/CESTA/K/VAULTU/_DATA)",
+      "read_file(C:/CESTA/KE/KLICI/.secondbrain.json)",
+      "read_file(C:/CESTA/KE/KLICI/secondbrain-odkaz.txt)"
     ]
   }
 }

@@ -6,6 +6,8 @@ Jeden pojem = jeden soubor `secondbrain/pojmy/Název.md`. Název je 1. pád jedn
 ---
 Předmět:
   - Biologie
+Obor:
+  - Biochemie
 Téma:
   - Metabolismus
 Sekundární Téma:
@@ -28,11 +30,12 @@ status: ok
 - [[Škola/Biologie/Buňka#Energie]]
 `````
 
-- `Předmět`, `Téma` a `Sekundární Téma` opiš z hlavičky zápisku. Když chybí, předmět je složka hned pod `Škola/` a téma název zápisku.
+- `Předmět` a `Obor` opiš z `predmet` a `obor` ve výpisu scanu, nikdy z cesty ani z hlavičky. Co ve výpisu není, vynech i s klíčem.
+- `Téma` a `Sekundární Téma` opiš z hlavičky zápisku. Když chybí, téma je název zápisku.
 - `aliases`: zkratka a anglický název. `status`: `ok`, nebo `conflict`.
 - Definice má 1–2 věty. Pod ní stručné odrážky se vším, co k pojmu říká zápisek: čísla, roky, vzorce, příklady, celé výčty. Časovou osu, tabulku i data grafu přepiš jako odrážky.
 - Souvislost = pojem, který existuje nebo teď vzniká, pomlčka a přesný důvod.
-- Zdroj = celá cesta od `Škola/` bez `.md`, za `#` nadpis.
+- Zdroj = celá `cesta` ze scanu bez `.md`, za `#` nadpis.
 
 ## Navíc jen dvě věci
 

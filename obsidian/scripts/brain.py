@@ -3,40 +3,54 @@
 Lives in Vault/secondbrain/scripts/ next to config.json (the list of source folders).
 
     python secondbrain/scripts/brain.py scan [--limit N]   what is new or changed; N at once (5, about 25,000 characters), 0 = all
+                                        [--jen WORD ...]   only notes with the word in the path, the others are not mentioned
     python secondbrain/scripts/brain.py done ID ...        marks notes from the last scan as processed
     python secondbrain/scripts/brain.py find WORD ...      concepts with any of the words, beginnings are enough
+                                        [--zapisky]        and parts of the notes that are not in the map (a lab diary)
+                                        [--material]       and the start of a new file name for /make, today's date and a free number
     python secondbrain/scripts/brain.py index              writes pojmy.tsv
     python secondbrain/scripts/brain.py check              reports broken concepts, repairs nothing
     python secondbrain/scripts/brain.py finish [ID ...]    done + index + check + the map
 
 --json prints one short line with "prikaz", "kod" and these (empty lists are left out):
     scan    "pocty": {"presunuta", "smazana", "zmenena", "nova", "beze_zmeny", "vynechano"}, then for the first
-            four a list of {"id", "cesta", "znaku", "radku", "radky", "puvodni", "pojmy"} (radky = only these lines
-            are new, [] = something was only deleted; pojmy = concept files that link to it, or to these parts),
+            four a list of {"id", "cesta", "predmet", "obor", "znaku", "radku", "radky", "puvodni", "pojmy"}
+            (predmet = from the folders, obor = a list from the header of the note, both only for nova and zmenena;
+            radky = only these lines are new, [] = something was only deleted; pojmy = concept files that link to it,
+            or to these parts),
             "ceka": {"zapisku", "znaku"} for what did not fit under the limit, "necitelne": [path],
             "kresby": [path] of the Excalidraw drawings left out (the first 10, then "a další: N")
     done    "oznaceno": number, "nezname": [id]
-    find    "nalezeno": number, "pojmy": ["ATP.md: definition"] (the first 30, those with the word in the name first)
+    find    "nalezeno": number, "pojmy": ["ATP.md: definition"] (the first 30, those with the word in the name first),
+            with --zapisky "zapisky": ["Deník/2026-12-01.md 14-31: Titrace > first line of text"] (the best 8) and "necitelne",
+            with --material "soubor": "secondbrain/materialy/2026-12-25 1", which no file there starts with
     index   "pojmu": number
     check   "pojmu", "nalezu", "nalezy": [{"kde": "ATP.md:9", "text"}] (the first 20)
     finish  like done (with IDs) and check, "chybi": ["Buňka.md: Korek"] = headings, lines and pictures of the
             notes that did not get into any concept ("dal" = what to do about it),
-            "mapa": {"ulozeno": true} or {"ulozeno": false, "duvod"}; "upozorneni":
+            "mapa": {"ulozeno": true}, with "web": address when it is online, or {"ulozeno": false, "duvod"}; "upozorneni":
             ["ATP.md: ubylo 5 řádků"]; a person should look at them, it is nothing for the AI to repair
 Exit code ("kod"): 0 fine, 1 finished but something needs attention, 2 stopped, the reason is in "chyba".
 
 It writes only into secondbrain/: index/scan.json (last scan), index/state.json (processed notes: hash of the note and of its parts),
 index/pojmy.tsv (header, then name, aliases, predmet, definice, soubor), index/chybi.md, mapa.html and zalohy/. Everything else in the
-vault is only read. Hashes ignore BOM and CRLF, so moving to Linux changes nothing. Nothing goes to the internet.
+vault is only read. Hashes ignore BOM and CRLF, so moving to Linux changes nothing.
+
+config.json: {"zdroje": [{"nazev": "Škola", "slozka": "Škola"}, {"nazev": "Deník", "slozka": "Deník", "mapa": false}]}
+"mapa": false = only find --zapisky reads it. "uroven": 2 = the subject is the second folder under the source; without it
+it is the first one that is not just a semester, a year or a class. In a source inside another one the inner one counts.
 
 mapa.html is scripts/index.html with the text of all concepts inside. Pictures are linked, not copied: ![[X]] shows
 X.svg (or X.png), which Excalidraw exports beside the drawing, wherever it lies in the vault.
+With ~/.secondbrain.json {"adresa", "klic"} (setup.py makes it) finish sends the page and its pictures to that website instead,
+see obsidian/web/worker.js. Nothing else goes to the internet, and nothing at all without that file.
 zalohy/DATE TIME.zip is the undo: the concepts before and after each run when they changed, the last 30.
 
 CONCEPT FILE secondbrain/pojmy/<name>.md, read by read_concept() and nowhere else:
     ---
     Předmět:
       - Biologie
+    Obor: [Biochemie]
     aliases: [adenosintrifosfát, "ATP, molekula"]
     status: ok
     ---
@@ -53,6 +67,7 @@ or reported: ![[anything]], [[file.pdf]], a line [[název]] with "#vložit ..." 
 ````col and ```col-md blocks are not code. status: conflict needs a [[link]] in secondbrain/index/konflikty.md.
 """
 import argparse
+import gzip
 import hashlib
 import io
 import json
@@ -63,6 +78,7 @@ import time
 import unicodedata
 import zipfile
 from collections import Counter
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import quote
@@ -75,6 +91,9 @@ COPY = re.compile(r"\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d\.zip")
 AT_ONCE = 25000         # characters of notes in one scan; a longer note goes alone
 PICTURES = (".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp")
 LOOK = re.compile(r'\s*(#{1,6}\s|#vložit\b|```|===|---\s*(~.*)?$|flexGrow=|type:\s*\w+\s*$|\[\[[^\]]*\]\]\s*$|"(?!label|value|title)\w+"\s*:)', re.I)
+CONTAINER = re.compile(r"(?<![a-z])(semestr|rocnik|pololeti|trida|skolni[\W_]*rok|predmety?)(?![a-z])|^([\d\W_]|zs|ls)+$")
+SCHOOL = re.compile(r"(?<![a-z])(skol|zapisk|poznamk)")     # a source of this name is no subject
+WEB_MAX = 25 * 1024 * 1024      # bytes of one picture, more does not fit in Cloudflare KV
 PLACE = '<script type="application/json" id="vaultData"></script>'
 
 
@@ -88,6 +107,10 @@ def nfc(text):
 
 def fold(text):
     return nfc(nfc(text).casefold())
+
+
+def unaccented(text):
+    return "".join(c for c in unicodedata.normalize("NFD", text.casefold()) if not unicodedata.combining(c))
 
 
 def one_line(text):
@@ -121,22 +144,48 @@ def find_vault(script):
                             index=scripts.parent / "index", sources=[])
     try:
         config = json.loads((scripts / "config.json").read_text(encoding="utf-8-sig"))
-        folders = [source["slozka"].replace("\\", "/").strip("/") for source in config["zdroje"]]
+        sources = [(re.sub(r"[\\/]+", "/", source["slozka"]).strip("/"), source.get("mapa", True), source.get("uroven"))
+                   for source in config["zdroje"]]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         raise Stop('config.json chybí nebo je poškozený. Má vypadat takto: '
                    '{"zdroje": [{"nazev": "Škola", "slozka": "Škola"}]}, v cestách s /')
-    if not folders:
-        raise Stop("config.json: v „zdroje“ není žádná složka se zápisky.")
-    for folder in folders:
+    if not any(mapped for _, mapped, _ in sources):
+        raise Stop("config.json: v „zdroje“ není žádná složka se zápisky do mapy.")
+    for folder, mapped, level in sources:
         if folder[:1] in ("", ".") or "/." in folder or ":" in folder or fold(folder).split("/")[0] == "secondbrain":
             raise Stop(f"config.json: „{folder}“ nemůže být zdrojová složka.")
-        place = vault.root
+        if type(mapped) is not bool or level is not None and (type(level) is not int or level < 1):
+            raise Stop(f"config.json: u „{folder}“ smí být „mapa“ jen true nebo false a „uroven“ jen číslo od 1.")
+        place, same = vault.root, nfc if mapped else fold
         for part in folder.split("/"):      # Windows would open "škola" too, but links and processed notes say "Škola"
-            if not (place / part).is_dir() or nfc(part) not in map(nfc, os.listdir(place)):
+            names = [name for name in os.listdir(place) if same(name) == same(part) and (place / name).is_dir()]
+            if names:
+                place /= part if part in names else names[0]
+            elif mapped:
                 raise Stop(f"Zdrojová složka „{folder}“ nejde najít, zkontroluj i velká a malá písmena. Nic jsem nezměnil.")
-            place /= part
-        vault.sources.append(folder)
+            else:
+                break
+        else:
+            folder = place.relative_to(vault.root).as_posix()
+        vault.sources.append(SimpleNamespace(folder=folder, mapped=mapped, level=level))
     return vault
+
+
+def source_of(vault, path):
+    """The source where the path lies, the innermost one, or None."""
+    def holds(source):          # a diary stays out of the map even when its letter case in config.json is wrong
+        same = nfc if source.mapped else fold
+        return same(path).startswith(same(source.folder) + "/")
+    return max(filter(holds, vault.sources), key=lambda s: s.folder.count("/"), default=None)
+
+
+def subject(source, path):
+    """The name of the school subject from the folders, or ""."""
+    folders, last = nfc(path).split("/")[source.folder.count("/") + 1:-1], nfc(source.folder).split("/")[-1]
+    if source.level:
+        return "".join(folders[source.level - 1:source.level])
+    names = [name for name in folders if not CONTAINER.search(unaccented(name))]
+    return names[0] if names else "" if CONTAINER.search(unaccented(last)) or SCHOOL.search(unaccented(last)) else last
 
 
 def put(target, data):
@@ -180,17 +229,19 @@ def load(vault, name):
                "nebo ho smaž (bez state.json se všechny zápisky projdou znovu).")
 
 
-def source_notes(vault):
-    """Paths of all .md files in the sources, from the vault root, with "/"."""
+def source_notes(vault, mapped=True):
+    """Paths of all .md files in the sources that are in the map (or in the others), from the vault root, with "/"."""
     def stop(error):
         raise Stop(f"Složka {error.filename} nejde otevřít. Zkus to znovu.")
 
     found = set()
     for source in vault.sources:
-        for folder, folders, files in os.walk(vault.root / source, onerror=stop):
-            folders[:] = [f for f in folders if not f.startswith(".")]
-            found |= {(Path(folder) / f).relative_to(vault.root).as_posix() for f in files
-                      if f.lower().endswith(".md") and not f.startswith(".")}
+        if source.mapped != mapped or not mapped and not (vault.root / source.folder).is_dir():
+            continue
+        for folder, folders, files in os.walk(vault.root / source.folder, onerror=stop):
+            inside = Path(folder).relative_to(vault.root).as_posix()
+            folders[:] = [f for f in folders if not f.startswith(".") and source_of(vault, f"{inside}/{f}/") is source]
+            found |= {f"{inside}/{f}" for f in files if f.lower().endswith(".md") and not f.startswith(".")}
     return sorted(found)
 
 
@@ -239,6 +290,11 @@ def read_header(lines):
     return values, end + 1, problems
 
 
+def as_list(values, key):
+    value = values.get(key) or []
+    return [v for v in ([value] if isinstance(value, str) else value) if isinstance(v, str) and v]
+
+
 def visible(lines):
     """The same lines, but code blocks and places for pictures (#vložit) are empty."""
     out, fences = [], []        # fences: (mark, is it code)
@@ -283,20 +339,15 @@ def find_definition(lines):
 def read_concept(file, text):
     lines = nfc(text).split("\n")
     values, start, problems = read_header(lines)
-
-    def as_list(key):
-        value = values.get(key) or []
-        return [v for v in ([value] if isinstance(value, str) else value) if isinstance(v, str) and v]
-
     body = visible(lines)
     links = [(number, re.split(r"\\?\|", m[2])[0].strip(), m[1]) for number, line in enumerate(body, 1)
              for m in LINK.finditer(re.sub(r"`[^`]*`", "", line))]
-    stem, status = nfc(file[:-3]), " ".join(as_list("status")).lower()
+    stem, status = nfc(file[:-3]), " ".join(as_list(values, "status")).lower()
     odd = "" if status in ("ok", "conflict") else "nemá v hlavičce status: ok ani status: conflict"
     if "excalidrawplugin" in values:
         odd = "je kresba z Excalidraw, ne pojem"
-    return SimpleNamespace(file=file, stem=stem, name=" ".join(as_list("name")) or stem, aliases=as_list("aliases"),
-                           subjects=as_list("predmet"), status=status, odd=odd,
+    return SimpleNamespace(file=file, stem=stem, name=" ".join(as_list(values, "name")) or stem, aliases=as_list(values, "aliases"),
+                           subjects=as_list(values, "predmet"), status=status, odd=odd,
                            links=[(number, target) for number, target, embed in links if not embed],
                            embeds=[target for _, target, embed in links if embed], problems=problems,
                            definition=find_definition(body[start:]), empty=not re.search(r"\w", "".join(lines[start:])))
@@ -339,12 +390,16 @@ def bare(text):
     return "".join(c for c in unicodedata.normalize("NFD", text.casefold()) if c.isalnum())
 
 
+def header_end(lines):
+    """How many lines the header of a note has."""
+    ends = (i + 1 for i, line in enumerate(lines[1:], 1) if line.strip() == "---")
+    return next(ends, 0) if lines[0].strip() == "---" else 0
+
+
 def sections(data):
     """The note cut at its headings: [(first line, last line, headings from the top one down, hash, does it say anything)]."""
     lines = nfc(plain(data).decode("utf-8", "replace")).rstrip("\n").split("\n")
-    body, start = visible(lines), 0
-    if lines[0].strip() == "---":
-        start = next((i + 1 for i, line in enumerate(lines[1:], 1) if line.strip() == "---"), 0)
+    body, start = visible(lines), header_end(lines)
     marks = {i: m for i in range(start, len(lines)) if (m := re.match(r"(#{1,6})\s+(.*?)[\s#]*$", body[i]))}
     out, path, cuts = [], [], sorted({0, *marks, len(lines)})
     for first, end in zip(cuts, cuts[1:]):
@@ -358,7 +413,10 @@ def sections(data):
     return out
 
 
-def scan(vault, limit):
+def scan(vault, limit, only=()):
+    def wanted(*paths):         # asked last, so that a note moved out of the subject does not look deleted
+        return any(all(unaccented(word) in unaccented(path) for word in only) for path in paths)
+
     load_concepts(vault)        # stops here when one cannot be read
     backup(vault)       # as it was before the AI starts
     state = load(vault, "state.json")
@@ -380,19 +438,21 @@ def scan(vault, limit):
         finally:
             seen.add(key)
         if data is None or key not in state and is_empty_folder_note(path, data):
-            skipped += 1
-            drawings += [path] if data is None else []
+            skipped += wanted(path)
+            drawings += [path] if data is None and wanted(path) else []
             continue
         sha = hashlib.sha256(plain(data)).hexdigest()
         if state.get(key, "").split(" ")[0] == sha:
-            same += 1
+            same += wanted(path)
             if state[key] == sha:       # processed by the first version, which did not know parts
                 state[key], older = " ".join([sha, *(part[3] for part in sections(data))]), True
         else:
             parts, known = sections(data), state.get(key, "").split(" ")[1:]
             fresh = [part for part in parts if part[3] not in known]
-            note = {"cesta": path, "znaku": len(data.decode("utf-8", "replace")), "radku": parts[-1][1], "sha": sha,
-                    "casti": " ".join([sha, *(part[3] for part in parts)]), "nadpisy": [p[2] for p in fresh if p[4]],
+            header = read_header(nfc(plain(data).decode("utf-8", "replace")).split("\n"))[0]
+            names = {"predmet": subject(source_of(vault, path), path), "obor": as_list(header, "obor") or as_list(header, "predmet")}
+            note = {"cesta": path, **{k: v for k, v in names.items() if v}, "znaku": len(data.decode("utf-8", "replace")), "radku": parts[-1][1],
+                    "sha": sha, "casti": " ".join([sha, *(part[3] for part in parts)]), "nadpisy": [p[2] for p in fresh if p[4]],
                     "useky": [p[:2] for p in fresh]}
             if len(fresh) < len(parts):         # an old note: only what is new in it
                 lines, spans = plain(data).decode("utf-8", "replace").split("\n"), []
@@ -401,8 +461,7 @@ def scan(vault, limit):
                 note["radky"] = [f"{first}-{last}" for first, last in spans]
                 note["znaku"] = sum(len("\n".join(lines[first - 1:last])) for first, last in spans)
             (changed if key in state else new)[key] = note
-    folders = tuple(nfc(s) + "/" for s in vault.sources)
-    gone = {key: sha for key, sha in state.items() if key not in seen and key.startswith(folders)}
+    gone = {key: sha for key, sha in state.items() if key not in seen and (s := source_of(vault, key)) and s.mapped}
     moved, deleted = {}, {}
     for old, sha in ((old, sha.split(" ")[0]) for old, sha in gone.items()):
         twins = [key for key in new if new[key]["sha"] == sha]
@@ -413,6 +472,8 @@ def scan(vault, limit):
             deleted[old] = {"cesta": old, "sha": None}
 
     kinds = {"presunuta": moved, "smazana": deleted, "zmenena": changed, "nova": new}
+    kinds = {kind: {key: note for key, note in notes.items() if wanted(key, note.get("puvodni") or key)} for kind, notes in kinds.items()}
+    unread = [path for path in unread if wanted(path)]
     texts = {}
     if changed or gone:
         texts = {p.name: fold(p.read_text(encoding="utf-8", errors="replace")) for p in vault.concepts.glob("*.md")}
@@ -478,19 +539,51 @@ def index(vault):
     return 0, {"pojmu": len(concepts)}, [f"Přehled pojmů: {len(concepts)}"]
 
 
-def find(vault, words):
+def find(vault, words, notes=False, material=False):
     """Antigravity CLI has no search of its own; accents and case do not matter."""
-    def bare(text):
-        return "".join(c for c in unicodedata.normalize("NFD", text.casefold()) if not unicodedata.combining(c)).strip()
-
-    words, hits = [bare(word) for word in words if bare(word)], []
+    words, hits = [word for word in (unaccented(word).strip() for word in words) if word], []
     for c in load_concepts(vault):
         places = " ".join((c.stem, c.name, *c.aliases)), c.definition
-        found = [i for i, place in enumerate(places) for word in words if word in bare(place)]
+        found = [i for i, place in enumerate(places) for word in words if word in unaccented(place)]
         if found:
             hits.append((found[0], -len(found), f"{c.file}: {one_line(c.definition)[:150]}"))
     lines = [line for _, _, line in sorted(hits)[:30]]
-    return 0, {"nalezeno": len(hits), "pojmy": lines}, [f"Nalezeno: {len(hits)}", *lines]
+    data, text = {"nalezeno": len(hits), "pojmy": lines}, [f"Nalezeno: {len(hits)}", *lines]
+    unread = []
+    if notes:
+        data["zapisky"], unread = find_notes(vault, set(words))
+        text += ["Zápisky mimo mapu:", *data["zapisky"]] + [f"Nejde přečíst: {path}" for path in unread]
+    if material:                    # the AI has no clock and would need another command to see which names are taken
+        folder, day = vault.index.parent / "materialy", time.strftime("%Y-%m-%d")
+        taken = [int(m[1]) for m in (re.match(day + r" (\d+)", p.name) for p in folder.glob("*")) if m]
+        data["soubor"] = f"secondbrain/materialy/{day} {max(taken, default=0) + 1}"
+        text.append(f"Nový materiál: {data['soubor']}")
+    return (1 if unread else 0), {**data, **({"necitelne": unread} if unread else {})}, text
+
+
+def find_notes(vault, words):
+    """(["path first-last: heading > first line of text"], [unreadable path]) from the notes that are not in the map."""
+    hits, unread = [], []
+    for path in source_notes(vault, mapped=False):
+        try:
+            data = read_note(vault.root / path)
+        except OSError:
+            unread.append(path)
+            continue
+        if data is None:
+            continue
+        lines = plain(data).decode("utf-8", "replace").split("\n")
+        name = nfc(path)[len(nfc(source_of(vault, path).folder)) + 1:-3]        # often a date, so the last one is the newest
+        for first, last, titles, *_ in sections(data):
+            for start in range(first, last + 1, 80):        # a long part goes in pieces
+                end = min(start + 79, last)
+                body = lines[max(start - 1, header_end(lines), first if titles else 0):end]
+                line = next((one_line(line)[:120] for line in body if re.search(r"\w", line)), "")
+                text = unaccented("\n".join([name, *titles, *lines[start - 1:end]]))
+                if line and (count := sum(word in text for word in words)):
+                    hits.append((count, name, f"{path} {start}-{end}: {' > '.join([*titles, line])}"))
+    hits.sort(key=lambda hit: hit[:2], reverse=True)
+    return [text for *_, text in hits[:8]], unread
 
 
 def check(vault):
@@ -563,7 +656,8 @@ def find_pictures(vault, concepts):
     there, pictures, notices = {}, {}, []       # there: {file name: [paths]}
     for folder, folders, files in os.walk(vault.root):
         folders[:] = sorted(f for f in folders if not f.startswith(".") and Path(folder, f) != vault.index.parent)
-        for name in files:
+        source = source_of(vault, Path(folder).relative_to(vault.root).as_posix() + "/")
+        for name in files if not source or source.mapped else ():       # a picture from the diary does not get online
             if name.lower().endswith((*PICTURES, ".md")):
                 there.setdefault(fold(name), []).append(Path(folder, name).relative_to(vault.root).as_posix())
     for c in concepts:
@@ -580,7 +674,7 @@ def find_pictures(vault, concepts):
         if not found:
             notices.append(f"{c.file}: ![[{embed}]] v mapě chybí, nemá obrázek")
             continue
-        path = min(exact or found, key=lambda p: (not p.startswith("_DATA/"), p.count("/"), p))
+        path = min(exact or found, key=lambda p: (not p.startswith("_DATA/"), source_of(vault, p) is None, p.count("/"), p))
         pictures[nfc(embed)] = path
         if len(found) > 1 and not exact:
             notices.append(f"{c.file}: obrázků ![[{embed}]] je ve vaultu víc, v mapě je {path}")
@@ -591,8 +685,71 @@ def find_pictures(vault, concepts):
     return pictures, notices
 
 
+def web_key():
+    """(address, key) of the website, or None: then the map stays in the vault."""
+    path = os.environ.get("SECONDBRAIN_WEB") or os.path.expanduser("~/.secondbrain.json")
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+        address, key = data["adresa"].strip().rstrip("/"), data["klic"].strip()
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        address = key = ""
+    if (not re.fullmatch(r"https://[\w.-]+(:\d+)?|http://(127\.0\.0\.1|localhost)(:\d+)?", address, re.A)
+            or not re.fullmatch(r"[\w-]{32,}", key, re.A)):
+        raise Stop(f"web: soubor {os.path.basename(path)} nejde přečíst, nebo v něm není správná „adresa“ (https://…) a „klic“")
+    return address, key
+
+
+def upload(vault, address, key, pictures, make_page, notices):
+    """Pictures that are not there yet, then the page, then the old pictures go away. Safe to repeat after any failure."""
+    connection = (HTTPSConnection if address.startswith("https:") else HTTPConnection)(address.split("//")[1], timeout=60)
+
+    def ask(method, path, body=None):       # http.client follows no redirects, so the key stays with this server
+        try:
+            connection.request(method, path, body, {"Authorization": f"Bearer {key}", "User-Agent": "second-brain"})
+            answer = connection.getresponse()
+            data = answer.read()
+        except (OSError, HTTPException, ValueError, OverflowError):
+            raise Stop("web: server neodpovídá. Zkontroluj internet a adresu a zkus to znovu")
+        finally:
+            connection.close()
+        if answer.status == 200:
+            return data
+        raise Stop("web: klíč nesedí, KLIC v Cloudflare musí být stejný jako „klic“ v .secondbrain.json" if answer.status == 401 else
+                   "web: adresa přesměrovává jinam, oprav ji v .secondbrain.json" if 300 <= answer.status < 400 else
+                   f"web: server odpověděl chybou {answer.status}, zkus to znovu později")
+
+    try:
+        there = {name for name in json.loads(ask("GET", "/seznam")) if re.fullmatch(r"[0-9a-f]{32}\.\w+", name, re.A)}
+    except (ValueError, TypeError):
+        raise Stop("web: na téhle adrese není web second brain, zkontroluj ji v .secondbrain.json")
+    urls = {}
+    for path in dict.fromkeys(pictures.values()):
+        try:
+            small = (vault.root / path).stat().st_size <= WEB_MAX
+            data = (vault.root / path).read_bytes() if small else b""
+        except OSError:
+            notices.append(f"{path}: nejde přečíst, na webu chybí")
+            continue
+        if not small:
+            notices.append(f"{path}: má víc než 25 MB, na webu chybí")
+            continue
+        name = hashlib.sha256(data).hexdigest()[:32] + Path(path).suffix.lower()
+        if name not in there:
+            ask("PUT", f"/o/{name}", data)
+            there.add(name)
+        urls[path] = f"o/{name}"
+    ask("PUT", "/mapa", gzip.compress(make_page(urls).encode("utf-8", "replace")))
+    try:
+        for name in sorted(there - {url[2:] for url in urls.values()}):
+            ask("DELETE", f"/o/{name}")
+    except Stop:
+        pass            # the next finish tries again
+
+
 def make_map(vault, last):
-    """secondbrain/mapa.html = the website with all concepts inside, opened by a double click. Pictures stay where they are."""
+    """The website with all concepts inside: online, or secondbrain/mapa.html for a double click, where pictures are only linked."""
     concepts = load_concepts(vault)
     kept = {f"pojmy/{c.file}": c.data for c in concepts}
     old = {name: data for name, data in last.items() if name.startswith("pojmy/")}
@@ -600,8 +757,7 @@ def make_map(vault, last):
     notices += [f"{name[6:]}: ubylo {fewer} řádků" for name, data in old.items()
                 if name in kept and (fewer := data.count(b"\n") - kept[name].count(b"\n")) > 0]
     pictures, more = find_pictures(vault, concepts)
-    notices = {"upozorneni": first_ten(notices + more)} if notices or more else {}
-    text = [f"Upozornění, zkontroluj: {n}" for n in notices.get("upozorneni", [])]
+    notices += more
     try:
         if not concepts:
             raise Stop("zatím nejsou žádné pojmy")
@@ -611,19 +767,33 @@ def make_map(vault, last):
             raise Stop("chybí secondbrain/scripts/index.html, zkopíruj ho tam z repozitáře")
         if page.count(PLACE) != 1:
             raise Stop("secondbrain/scripts/index.html je z jiné verze než brain.py, zkopíruj tam oba znovu")
-        data = {"pojmy": {nfc(c.file): plain(c.data).decode("utf-8") for c in concepts},
-                "obrazky": {embed: "../" + quote(path) for embed, path in pictures.items()}}
-        data = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")       # </script> in a note stays a text
-        write(vault, "mapa.html", page.replace(PLACE, PLACE.replace("></", f">{data}</")))
+
+        def make_page(urls):
+            data = {"pojmy": {nfc(c.file): plain(c.data).decode("utf-8") for c in concepts},
+                    "obrazky": {embed: urls[path] for embed, path in pictures.items() if path in urls}}
+            data = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")       # </script> in a note stays a text
+            return page.replace(PLACE, PLACE.replace("></", f">{data}</"))
+
+        if web := web_key():
+            upload(vault, *web, pictures, make_page, notices)
+            result, text = {"ulozeno": True, "web": web[0]}, f"Mapa: {web[0]}"
+            try:
+                (vault.index.parent / "mapa.html").unlink(missing_ok=True)      # it would only get old
+            except OSError:
+                notices.append("secondbrain/mapa.html: je stará a nejde smazat, smaž ji")
+        else:
+            write(vault, "mapa.html", make_page({path: "../" + quote(path) for path in pictures.values()}))
+            result, text = {"ulozeno": True}, "Mapa: secondbrain/mapa.html"
     except Stop as e:
-        return 1 if concepts else 0, {"mapa": {"ulozeno": False, "duvod": str(e)}, **notices}, [f"Mapa: neuloženo, {e}"] + text
-    return 0, {"mapa": {"ulozeno": True}, **notices}, ["Mapa: secondbrain/mapa.html"] + text
+        result, text = {"ulozeno": False, "duvod": str(e)}, f"Mapa: neuloženo, {e}"
+    notices = first_ten(notices)
+    return (1 if concepts and not result["ulozeno"] else 0), {"mapa": result, **({"upozorneni": notices} if notices else {})}, [
+        text, *(f"Upozornění, zkontroluj: {n}" for n in notices)]
 
 
 def words(text):
     """The first five letters of longer words, and numbers: enough to see whether a sentence is there in other words."""
-    plain_text = "".join(c for c in unicodedata.normalize("NFD", text.casefold()) if not unicodedata.combining(c))
-    return {w[:5] for w in re.findall(r"[^\W_]+", plain_text) if len(w) > 3 or w.isdigit()}
+    return {w[:5] for w in re.findall(r"[^\W_]+", unaccented(text)) if len(w) > 3 or w.isdigit()}
 
 
 def drawing_name(target):
@@ -650,10 +820,8 @@ def left_out(vault, note, data):
             ok.add(tuple(path))         # "Průběh" is there twice: it counts with its own parent only
     there = words("\n".join(c.stem + "\n" + c.data.decode("utf-8") for c, _ in concepts))
     pictures = {drawing_name(embed) for c, _ in concepts for embed in c.embeds}
-    lines, start, out = data.decode("utf-8", "replace").split("\n"), 0, []
-    if lines[0].strip() == "---":
-        start = next((i + 1 for i, line in enumerate(lines[1:], 1) if line.strip() == "---"), 0)
-    body = visible(lines)
+    lines, out = data.decode("utf-8", "replace").split("\n"), []
+    body, start = visible(lines), header_end(lines)
     for first, last, path, _, says in parts:
         if says and path and tuple(path) not in ok:
             out.append((first, " > ".join(path[-2:] if bare(path[-1]) in twice else path[-1:])))
@@ -720,14 +888,18 @@ def main():
         command.add_argument("--json", action="store_true", help="krátký výstup pro AI")
         if run is scan:
             command.add_argument("--limit", dest="given", type=int, default=5, help="kolik jich teď vypsat, 0 = všechny")
+            command.add_argument("--jen", nargs="+", default=(), metavar="SLOVO", help="jen zápisky, které mají slovo v cestě")
         if run in (done, finish):
             command.add_argument("given", nargs="+" if run is done else "*", metavar="ID", help="id ze scanu")
         if run is find:
             command.add_argument("given", nargs="+", metavar="SLOVO", help="stačí začátek slova")
+            command.add_argument("--zapisky", action="store_true", help="hledat i v zápiscích, které nejsou v mapě")
+            command.add_argument("--material", action="store_true", help="vypsat i volné jméno pro nový materiál")
     args = parser.parse_args()
     try:
         vault = find_vault(__file__)
-        code, data, text = args.run(vault) if args.given is None else args.run(vault, args.given)
+        given = [getattr(args, name, None) for name in ("given", "jen", "zapisky", "material")]
+        code, data, text = args.run(vault, *(value for value in given if value is not None))
     except (Stop, OSError) as e:
         code, data, text = 2, {"chyba": str(e)}, [str(e)]
     if args.json:
