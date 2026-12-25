@@ -51,7 +51,7 @@ Ukázka s cizími daty: <https://asterdastar.github.io/Second-brain-test/>
 2. V Průzkumníku otevři `secondbrain/mapa.html` (Obsidian ji neukazuje), nebo ji v prohlížeči obnov klávesou F5.
 3. Nové pojmy si projdi, AI občas něco vynechá. Co skript v pojmech nenašel, je v `secondbrain/index/chybi.md`.
 
-Změnu v kresbě, která už v mapě je, ukáže mapa sama, bez `/ingest`. AI se ale do kreseb nedívá: co je jen v kresbě, nebude v pojmech ani v odpovědích `/ask`. Když agy dlouho stojí, Google zrovna nemá volnou kapacitu, počkej. Limit šetří menší model: v agy napiš `/model` a vyber **Gemini Helium (Low)**. I s ním vzal na zkoušce jeden zápisek s 20 000 znaky (40 pojmů) asi 8 % týdenního limitu, předmět s 12 takovými tedy zabere zhruba týden. Připsání do starého zápisku stálo asi 3 %. Začni těmi, ze kterých píšeš nejdřív.
+Změnu v kresbě, která už v mapě je, ukáže mapa sama, bez `/ingest`. AI se ale do kreseb nedívá: co je jen v kresbě, nebude v pojmech ani v odpovědích `/ask`. Když agy dlouho stojí, Google zrovna nemá volnou kapacitu, počkej. Limit šetří menší model: v agy napiš `/model` a vyber **Gemini Helium (Low)**. I s ním vzal na zkoušce jeden zápisek s 20 000 znaky (40 pojmů) asi 8 % týdenního limitu, předmět s 12 takovými tedy zabere zhruba týden. Každé spuštění `/ingest` stojí aspoň 3 % týdenního limitu, i když jde jen o krátký zápisek nebo pár připsaných řádků. Nespouštěj ho proto kvůli každé drobnosti: počkej, až bude krátkých zápisků a změn víc, a vezmi je jedním `/ingest`. Dlouhým zápiskům to nepomůže, ty bere po jednom tak jako tak. Začni těmi zápisky, ze kterých píšeš nejdřív.
 
 | Příkaz | Co udělá |
 |---|---|
