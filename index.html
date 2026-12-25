@@ -1997,8 +1997,76 @@
 
   <div id="folderModalLayer" aria-hidden="true">
     <div id="folderModalBackdrop"></div>
+    <section id="folderModal" role="dialog" aria-modal="true" aria-label="Externí zdroj dat">
+      <div class="card-meta-bar">
+        <div class="meta-theme-cell">
+          <span class="meta-theme-sq" style="background: var(--search-brown)"></span>
+          <span class="meta-theme-name" id="folderSourceName">Externí JSON · nepřipojeno</span>
+        </div>
+        <div class="meta-right-group">
+          <button type="button" class="meta-action-btn" id="btnCloseFolderModal" title="Zavřít (Esc)">×</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">
+          Mapa po spuštění automaticky hledá externí soubor <code>./data.json</code> (případně parametr <code>?data=soubor.json</code>). Kdykoli můžeš soubor <b>.json</b> nebo složku <b>.md</b> přetáhnout přímo na plátno.
+        </p>
+        <div class="modal-actions">
+          <button type="button" class="art-btn primary" id="btnPickJson">Načíst .json soubor</button>
+          <button type="button" class="art-btn" id="btnPickFolder">Vybrat složku (.md/.json)</button>
+          <button type="button" class="art-btn" id="btnReloadFolder" style="display:none">Znovu načíst</button>
+          <button type="button" class="art-btn" id="btnBenchmark1000">Test 1 000 pojmů</button>
+          <button type="button" class="art-btn" id="btnResetDemo">Základní ukázka</button>
+        </div>
+
+        <pre class="modal-code">{
+  "sourceName": "Moje znalosti",
+  "themes": [{ "id": "t-bio", "label": "Biologie", "color": "#4e8a7b" }],
+  "concepts": [{
+    "id": "dna", "title": "DNA", "theme": "t-bio",
+    "def": "Nositel genetické informace.",
+    "image": "img/dna.png",
+    "chart": { "type": "bar", "title": "Páry bází", "data": [{ "label": "A-T", "value": 2 }, { "label": "G-C", "value": 3 }] },
+    "links": [["rna", "přepis do RNA"]]
+  }],
+  "frontier": [{ "id": "f-evo", "title": "Evo-devo", "why": "Navazující oblast." }],
+  "edges": [["dna", "f-evo", "evoluční souvislost"]]
+}</pre>
+        <div class="modal-status" id="folderModalStatus"></div>
+      </div>
+    </section>
   </div>
+
   <script>
+    "use strict";
+
+    /* =====================================================================
+       Local Semantic Search Constants (Transformers.js + Multilingual E5 Small)
+       ===================================================================== */
+    const AI_LIB_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3";
+    const AI_MODEL_ID = "Xenova/multilingual-e5-small";
+    const AI_DB_NAME = "muj-mozek-vectors-v2";
+    const AI_STORE_NAME = "vectors";
+
+    /* =====================================================================
+       Default Muted Dark-Harmonizing Theme Palette (16 Distinct Tones)
+       ===================================================================== */
+    const THEME_PALETTE = [
+      "#6282a3", "#4e8a7b", "#a87f52", "#a16070", "#7a8c58",
+      "#846e9e", "#9e6d56", "#4f7d8c", "#6a8569", "#8c7d56",
+      "#6e7fa8", "#588c70", "#a67063", "#7d6b91", "#5c8594",
+      "#96825c"
+    ];
+
+    /* =====================================================================
+       LEAN FALLBACK SAMPLE (Used only if no external data.json exists)
+       ===================================================================== */
+    const DEMO_THEMES = [
+      { id: "t-info", label: "Genetická informace a DNA", color: "#6282a3" },
+      { id: "t-repl", label: "Replikace DNA",             color: "#4e8a7b" },
+      { id: "t-trx",  label: "Exprese a přepis",          color: "#a87f52" }
+    ];
+
     const MD_FENCE = "`".repeat(3);
 
     const DEMO_CONCEPTS = [
@@ -2275,6 +2343,9 @@
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"
     }[c]));
 
+    /* \uE000 and \uE001 mark finished HTML inside renderRichMarkdown; text from outside must not contain them */
+    const dropMdMarks = s => String(s || "").replace(/[\uE000\uE001]/g, "");
+
     function hashString(str) {
       let h = 2166136261;
       for (let i = 0; i < str.length; i++) {
@@ -2319,19 +2390,21 @@
         txt = txt.replace(fenceRe, "").replace(endFenceRe, "").trim();
       }
 
+      // A forged placeholder mark could move a link's HTML into an attribute of another tag
+      const clean = (_, v) => typeof v === "string" ? dropMdMarks(v) : v;
       try {
-        return JSON.parse(txt);
+        return JSON.parse(txt, clean);
       } catch (firstErr) {
         const firstBrace = txt.indexOf("{");
         const lastBrace = txt.lastIndexOf("}");
         if (firstBrace !== -1 && lastBrace > firstBrace) {
           const sliced = txt.slice(firstBrace, lastBrace + 1);
           try {
-            return JSON.parse(sliced);
+            return JSON.parse(sliced, clean);
           } catch (_) {
             const noTrailingComma = sliced.replace(/,\s*([}\]])/g, "$1");
             try {
-              return JSON.parse(noTrailingComma);
+              return JSON.parse(noTrailingComma, clean);
             } catch (_) {
               // Fall through to rethrow original error with accurate context
             }
@@ -2381,10 +2454,11 @@
     }
 
     function sanitizeUrl(url) {
-      const s = String(url || "").trim();
-      if (!s) return "";
-      if (/^(javascript|data:text\/html|vbscript):/i.test(s)) return "";
-      return s;
+      // Browsers skip control characters, so "java\nscript:" would run as "javascript:"
+      const s = String(url || "").replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim();
+      const scheme = s.replace(/[\s\u200b-\u200f\u2060-\u206f]/g, "").match(/^[^/?#]*?:/);
+      if (!scheme || /^(https?|mailto|blob):$/i.test(scheme[0])) return s;
+      return /^data:image\/(png|jpe?g|gif|webp|avif|bmp)[;,]/i.test(s) ? s : "";
     }
 
     function getBaseDirPath() {
@@ -2916,14 +2990,8 @@
     /* =====================================================================
        Data Normalization & Compact Archipelago Layout
        ===================================================================== */
-    const THEME_PALETTE = [
-      "#6282a3", "#4e8a7b", "#a87f52", "#a16070", "#7a8c58",
-      "#9e6d56", "#4f7d8c", "#846e9e", "#8c7d56", "#5c8594",
-      "#6e7fa8", "#96825c"
-    ];
-
     function loadDataset(raw) {
-      if (!raw || !Array.isArray(raw.concepts) || raw.concepts.length === 0) {
+      if (!raw || !Array.isArray(raw.concepts) || !raw.concepts.some(c => c && (c.id || c.title))) {
         throw new Error("Soubor neobsahuje pole 'concepts'.");
       }
 
@@ -3013,6 +3081,7 @@
           source: String(c.source || raw.sourceName || "data.json"),
           status: c.status ? String(c.status) : "",
           conflict: c.conflict || null,
+          vault: c.vault === true,
           isFrontier: false,
           x: WORLD_CX,
           y: WORLD_CY,
@@ -4060,8 +4129,6 @@
       const rect = edgesCanvas.getBoundingClientRect();
       viewW = Math.max(1, Math.round(rect.width || window.innerWidth || document.documentElement.clientWidth || 1200));
       viewH = Math.max(1, Math.round(rect.height || window.innerHeight || document.documentElement.clientHeight || 800));
-      state.isMobile = window.matchMedia("(max-width: 680px), (pointer: coarse)").matches;
-      document.body.classList.toggle("mobile-mode", state.isMobile);
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
       edgesCanvas.width = Math.round(viewW * dpr);
@@ -4471,11 +4538,41 @@
       return word;
     }
 
+    // All the shapes a Czech word may have once its ending is off, so that two forms of one word meet:
+    // buňka / buňce / buněk -> "bunk", mozek / mozku -> "mozk", energie / energii -> "energ"
+    const CZECH_ENDINGS = [
+      "", "a", "e", "i", "o", "u", "y", "ou", "em", "um", "am", "im", "ym", "ech", "ich", "ach", "ych",
+      "ami", "emi", "imi", "ymi", "ovi", "eho", "emu"
+    ];
+
+    function czechWordForms(word) {
+      const forms = new Set();
+      for (const end of CZECH_ENDINGS) {
+        if (!word.endsWith(end) || word.length - end.length < 3) continue;
+        let base = word.slice(0, word.length - end.length);
+        if (base.length > 4 && base.endsWith("i")) base = base.slice(0, -1);
+        forms.add(base
+          .replace(/([^aeiouy])e([^aeiouy])$/, "$1$2")
+          .replace(/c$/, "k")
+          .replace(/z$/, "h"));
+      }
+      return forms;
+    }
+
+    function hasWordForm(text, forms) {
+      return text.split(/[^a-z0-9]+/).some(w => {
+        if (w.length < 3) return false;
+        for (const f of czechWordForms(w)) if (forms.has(f)) return true;
+        return false;
+      });
+    }
+
     function runLexicalSearch(query) {
       const q = normalize(query.trim());
       if (!q) return { exact: [], context: [] };
       const tokens = q.split(/\s+/).filter(Boolean);
       const stems = tokens.map(t => (t.length >= 5 ? czechStem(t) : ""));
+      const forms = tokens.map(t => (/^[a-z]{4,}$/.test(t) ? czechWordForms(t) : null));
       const shortQuery = q.length <= 2;
       const exactHits = [];
       const contextHits = [];
@@ -4513,6 +4610,11 @@
             if (hasWordStart(meta, q)) exactScore += 130;
             else if (q.length >= 5 && meta.includes(q)) exactScore += 85;
           }
+          // Another form of a word in the title ("buňce" -> "Buňka")
+          if (!exactInTitle && forms[0] && hasWordForm(title, forms[0])) {
+            exactScore += /[^a-z0-9]/.test(title) ? 500 : 900;
+            exactInTitle = true;
+          }
         } else {
           // Multi-word query: exact if full phrase appears or every token appears literally
           if (title.includes(q)) { exactScore += 1050; exactInTitle = true; }
@@ -4522,10 +4624,12 @@
           let allMatched = true;
           let tokPts = 0;
           let matchedTokens = 0;
-          for (const tk of tokens) {
+          for (let t = 0; t < tokens.length; t++) {
+            const tk = tokens[t];
             let hitTk = 0;
             if (hasWordStart(title, tk)) { hitTk = 260; exactInTitle = true; }
             else if (tk.length >= 3 && title.includes(tk)) { hitTk = 190; exactInTitle = true; }
+            else if (forms[t] && hasWordForm(title, forms[t])) { hitTk = 230; exactInTitle = true; }
             else if (hasWordStart(alt, tk) || (tk.length >= 3 && alt.includes(tk))) hitTk = 150;
             else if (hasWordStart(body, tk) || (tk.length >= 5 && body.includes(tk))) hitTk = 95;
             else if (hasWordStart(meta, tk)) hitTk = 65;
@@ -5116,6 +5220,7 @@
       s = s.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, " ");
       s = s.replace(/:::[a-zA-Z0-9_-]*[^\n]*/g, " ");
       s = s.replace(/```[^\n]*\n?/g, " ");
+      s = s.replace(/^\s*flexGrow=.*$/gm, " ");
       s = s.replace(/~~~[^\n]*\n?/g, " ");
       s = s.replace(/\$\$/g, " ");
       s = s.replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g, "$1 $2");
@@ -5146,6 +5251,13 @@
       if (!imgEl || !imgEl.parentNode || (imgEl.dataset && imgEl.dataset.fallbackDone === "1")) return;
       if (imgEl.dataset) imgEl.dataset.fallbackDone = "1";
       const label = imgEl.getAttribute("data-fallback-label") || imgEl.getAttribute("alt") || "Obrázek nebyl nalezen";
+      const next = JSON.parse(imgEl.getAttribute("data-next") || "[]");
+      if (next.length > 0) {
+        imgEl.dataset.fallbackDone = "";
+        imgEl.setAttribute("data-next", JSON.stringify(next.slice(1)));
+        imgEl.src = next[0];
+        return;
+      }
       const box = document.createElement("div");
       box.className = "md-img-placeholder";
       const icon = document.createElement("div");
@@ -5172,12 +5284,12 @@
       if (!cleanTex) return "";
       if (window.katex && typeof window.katex.renderToString === "function") {
         try {
-          const rendered = window.katex.renderToString(cleanTex, {
+          const rendered = dropMdMarks(window.katex.renderToString(cleanTex, {
             displayMode: Boolean(displayMode),
             throwOnError: false,
             strict: "ignore",
             trust: false
-          });
+          }));
           return displayMode
             ? `<div class="${cls}">${rendered}</div>`
             : `<span class="${cls}">${rendered}</span>`;
@@ -5213,48 +5325,73 @@
 
     function extractYamlFrontmatter(raw) {
       const txt = String(raw || "");
-      const m = txt.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+      const m = txt.match(/^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
       if (!m) return { meta: null, body: txt };
       const lines = m[1].split(/\r?\n/);
-      const meta = {};
+      const meta = Object.create(null);
       let activeKey = null;
+      const quoted = `"(?:\\\\.|[^"\\\\])*"|'(?:[^']|'')*'`;
+      const scalar = text => {
+        const q = text.trim().match(new RegExp(`^(?:${quoted})(?=\\s+#|$)`));
+        if (!q) return text.replace(/(^|\s)\s*#.*$/, "").trim().replace(/^["']|["']$/g, "");
+        if (q[0][0] === "'") return q[0].slice(1, -1).replace(/''/g, "'");
+        return q[0].slice(1, -1).replace(/\\(["\\])/g, "$1");
+      };
 
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
         const trimmed = line.trim();
         if (!trimmed || trimmed.startsWith("#")) continue;
 
-        const listMatch = line.match(/^\s+-\s+(.*)$/);
+        const listMatch = line.match(/^\s*-\s+(.*)$/);
         if (listMatch && activeKey) {
           if (!Array.isArray(meta[activeKey])) meta[activeKey] = meta[activeKey] ? [meta[activeKey]] : [];
-          meta[activeKey].push(listMatch[1].trim().replace(/^["']|["']$/g, ""));
+          meta[activeKey].push(scalar(listMatch[1]));
           continue;
         }
 
-        const kvMatch = line.match(/^([A-Za-z0-9_á-žÁ-Ž-]+)\s*:\s*(.*)$/);
+        const kvMatch = line.match(/^["']?([A-Za-z0-9_á-žÁ-Ž][A-Za-z0-9_á-žÁ-Ž -]*?)["']?\s*:\s*(.*)$/);
         if (kvMatch) {
-          const key = normalize(kvMatch[1]).replace(/-/g, "_");
+          const key = normalize(kvMatch[1]).replace(/[\s-]+/g, "_");
           let val = kvMatch[2].trim();
           activeKey = key;
           if (!val) {
             meta[key] = [];
-          } else if (val.startsWith("[") && val.endsWith("]")) {
-            meta[key] = val.slice(1, -1)
-              .split(",")
-              .map(x => x.trim().replace(/^["']|["']$/g, ""))
-              .filter(Boolean);
+          } else if (/^\[(?!\[).*\](\s+#.*)?$/.test(val)) {
+            const inside = val.replace(/\]\s+#.*$/, "]").slice(1, -1);
+            meta[key] = (inside.match(new RegExp(`\\s*(?:${quoted})\\s*|[^,]+`, "g")) || []).map(scalar).filter(Boolean);
           } else {
-            meta[key] = val.replace(/^["']|["']$/g, "");
+            meta[key] = scalar(val);
           }
         }
       }
       return { meta, body: txt.slice(m[0].length) };
     }
 
-    function renderRichImageHtml(rawSrc, alt, caption, widthPx, isBlock) {
+    /* Where the picture for ![[name]] may be: Excalidraw exports the drawing "name" as name.svg or name.png */
+    function attachmentUrls(name) {
+      const isPicture = n => /\.(svg|png|jpe?g|gif|webp|avif|bmp)$/i.test(n);
+      const urls = [];
+      for (const form of [name, name.replace(/#[^#]*$/, "").trim()]) {
+        const clean = form.replace(/\.md$/i, "").replace(/^[\\/]+/, "").normalize("NFC");    // "//name" is another server
+        if (!clean) continue;
+        const path = clean.includes("/") ? clean : `_DATA/Attachments/${clean}`;
+        const paths = isPicture(clean) ? [path] : [`${path}.svg`, `${path}.png`];
+        if (!isPicture(clean) && /\.[a-z0-9]+$/i.test(clean)) paths.push(path);
+        for (const p of paths) {
+          const local = customImages.get(p) || customImages.get(p.split("/").pop());
+          if (local) return [local];
+          for (const f of [p, p.normalize("NFD")]) urls.push(f.split("/").map(encodeURIComponent).join("/"));
+        }
+      }
+      return Array.from(new Set(urls));
+    }
+
+    function renderRichImageHtml(rawSrc, alt, caption, widthPx, isBlock, inVault = false) {
       const srcStr = String(rawSrc || "").trim();
       const label = caption || alt || srcStr || "Obrázek";
-      const resolved = resolveMediaSrc(srcStr);
+      const [resolved, ...next] = inVault ? attachmentUrls(srcStr) : [resolveMediaSrc(srcStr)];
+      const nextAttr = next.length > 0 ? ` data-next="${esc(JSON.stringify(next))}"` : "";
 
       if (!resolved) {
         return `<div class="md-img-placeholder"><div>▧ OBRÁZEK</div><div>${esc(label)}</div></div>`;
@@ -5263,7 +5400,7 @@
       const styleAttr = widthPx && Number.isFinite(widthPx) && widthPx > 0
         ? ` style="max-width:${Math.min(1200, Math.round(widthPx))}px;width:100%"`
         : "";
-      const imgTag = `<img class="${isBlock ? "md-img" : "md-img-inline"}" src="${esc(resolved)}" alt="${esc(alt || label)}" data-md-img="1" data-fallback-label="${esc(label)}" loading="lazy"${styleAttr}>`;
+      const imgTag = `<img class="${isBlock ? "md-img" : "md-img-inline"}" src="${esc(resolved)}" alt="${esc(alt || label)}" data-md-img="1" data-fallback-label="${esc(label)}" loading="lazy"${nextAttr}${styleAttr}>`;
 
       if (!isBlock) return imgTag;
       const capHtml = caption ? `<figcaption class="md-figcaption">${esc(caption)}</figcaption>` : "";
@@ -5277,7 +5414,7 @@
       let caption = "";
       for (let i = 1; i < parts.length; i++) {
         const p = parts[i];
-        if (/^\d+(?:px)?$/i.test(p)) {
+        if (/^\d+(?:px|x\d+)?$/i.test(p)) {
           widthPx = parseInt(p, 10);
         } else if (p) {
           caption = caption ? `${caption} · ${p}` : p;
@@ -5442,6 +5579,7 @@
 
     function renderRichChartCard(chart, accentColor) {
       if (!chart || !Array.isArray(chart.data) || chart.data.length === 0) return "";
+      chart = { ...chart, data: chart.data.filter(Boolean) };
       const type = String(chart.type || "bar").toLowerCase();
       const svg = renderChartSvg(chart, accentColor);
       if (!svg) return "";
@@ -5534,7 +5672,7 @@
         try {
           const arr = parseJsonSafe(txt);
           if (Array.isArray(arr)) {
-            items = arr.map(it => ({
+            items = arr.filter(Boolean).map(it => ({
               date: String(it.date || it.datum || it.year || ""),
               title: String(it.title || it.nazev || ""),
               desc: String(it.desc || it.popis || it.description || ""),
@@ -5763,10 +5901,11 @@
         }
 
         let subHtml = "";
-        if (it.subLines.length > 0) {
-          const subRes = parseMdList(it.subLines, 0, ctx);
-          if (subRes) subHtml = subRes.html;
-          else subHtml = `<div class="md-list-sub">${parseMdBlocks(it.subLines.map(l => l.trim()), ctx)}</div>`;
+        // One list ends where the type or the indent changes; each takes at least one line
+        for (let at = 0; at < it.subLines.length;) {
+          const subRes = parseMdList(it.subLines, at, ctx);
+          subHtml += subRes.html;
+          at = subRes.endIdx;
         }
 
         if (isTask) {
@@ -5786,6 +5925,22 @@
       let scanned = "";
       for (let i = 0; i < s.length; i++) {
         const ch = s[i];
+        // Wiki-obrázky ![[soubor.png|popisek]] a standardní obrázky ![alt](url "title"): názvy se dál neformátují
+        if (ch === "!" && s[i + 1] === "[") {
+          const rest = s.slice(i);
+          const wiki = rest.match(/^!\[\[(.+?)\]\](?!\])/);
+          const std = wiki ? null : rest.match(/^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/);
+          if (wiki) {
+            const spec = parseWikiImageSpec(wiki[1]);
+            scanned += makeMdToken(ctx, renderRichImageHtml(spec.src, spec.caption || spec.src, spec.caption, spec.widthPx, false, ctx.vault));
+          } else if (std) {
+            scanned += makeMdToken(ctx, renderRichImageHtml(std[2], std[1], std[3] || std[1], null, false));
+          }
+          if (wiki || std) {
+            i += (wiki || std)[0].length - 1;
+            continue;
+          }
+        }
         // Escape sekvence (\*, \_, \$, \|, ...)
         if (ch === "\\" && i + 1 < s.length) {
           const nxt = s[i + 1];
@@ -5833,22 +5988,14 @@
       }
       s = scanned;
 
-      // 2. Wiki-obrázky ![[soubor.png|popisek]] a standardní obrázky ![alt](url "title")
-      s = s.replace(/!\[\[([^\]]+)\]\]/g, (_, inner) => {
-        const spec = parseWikiImageSpec(inner);
-        return makeMdToken(ctx, renderRichImageHtml(spec.src, spec.caption || spec.src, spec.caption, spec.widthPx, false));
-      });
-      s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g, (_, alt, url, title) =>
-        makeMdToken(ctx, renderRichImageHtml(url, alt, title || alt, null, false))
-      );
-
-      // 3. Obsidian wikilinky [[Pojem|Alias]] s proklikem do existující karty
+      // 2. Obsidian wikilinky [[Pojem|Alias]] s proklikem do existující karty
       s = s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, targetRaw, aliasRaw) => {
         const target = targetRaw.trim();
         const label = (aliasRaw || target).trim();
         let found = nodeMap.get(target) || null;
-        if (!found) {
-          const targetNorm = normalize(target);
+        for (const name of [target, linkTarget(target)]) {
+          if (found || !name) continue;
+          const targetNorm = normalize(name);
           for (const n of nodes) {
             if (n._searchTitle === targetNorm) { found = n; break; }
             if (Array.isArray(n.aliases) && n.aliases.some(a => normalize(a) === targetNorm)) {
@@ -5860,24 +6007,25 @@
         if (found) {
           return makeMdToken(ctx, `<button type="button" class="md-wikilink" data-node-id="${esc(found.id)}">${esc(label)}</button>`);
         }
+        if (ctx.vault && target.includes("/")) return makeMdToken(ctx, esc(label));    // a school note, not on the site
         return makeMdToken(ctx, `<span class="md-wikilink is-missing" title="Pojem zatím není v mapě">${esc(label)}</span>`);
       });
 
-      // 4. Standardní Markdown odkazy [text](url)
+      // 3. Standardní Markdown odkazy [text](url)
       s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, text, url) => {
         const safe = sanitizeUrl(url);
         if (!safe) return esc(text);
         return makeMdToken(ctx, `<a href="${esc(safe)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`);
       });
 
-      // 5. Povolení bezpečných jednoduchých inline HTML značek (<u>, <sup>, <sub>, <mark>, <br>)
+      // 4. Povolení bezpečných jednoduchých inline HTML značek (<u>, <sup>, <sub>, <mark>, <br>)
       s = s.replace(/<br\s*\/?>/gi, () => makeMdToken(ctx, "<br>"));
       s = s.replace(/<\/?(u|sup|sub|mark|b|i|strong|em|del)>/gi, m => makeMdToken(ctx, m.toLowerCase()));
 
-      // 6. Bezpečné escapování zbývajícího HTML
+      // 5. Bezpečné escapování zbývajícího HTML
       s = esc(s);
 
-      // 7. Inline formátování
+      // 6. Inline formátování
       s = s.replace(/\*\*\*([\s\S]+?)\*\*\*/g, "<strong><em>$1</em></strong>");
       s = s.replace(/\*\*([\s\S]+?)\*\*/g, "<strong>$1</strong>");
       s = s.replace(/(^|[^\w])__([^\s_][\s\S]*?[^\s_]|[^\s_])__(?=[^\w]|$)/g, "$1<strong>$2</strong>");
@@ -5889,6 +6037,23 @@
       s = s.replace(/~([^\s~]+)~/g, "<sub>$1</sub>");
 
       return restoreMdTokens(s, ctx);
+    }
+
+    function mdFrameHtml(colorKey, title, lines, ctx) {
+      const titleHtml = title ? `<div class="md-frame-title">${parseMdInline(title, ctx)}</div>` : "";
+      return `<div class="md-frame md-frame--${colorKey}" data-color="${colorKey}">${titleHtml}<div class="md-frame-body">${parseMdBlocks(lines, ctx)}</div></div>`;
+    }
+
+    /* Columns plugin: ````col with ```col-md inside, written the way this page writes columns */
+    function convertColBlocks(text) {
+      return text.replace(/^(`{4,})col[ \t]*\n([\s\S]*?)\n\1[ \t]*$/gm, (_, fence, inner) => {
+        const cols = inner.replace(/^```col-md[^\n]*\n([\s\S]*?)\n?^```[ \t]*$/gm, (_m, col) => {
+          const grow = col.match(/^\s*flexGrow\s*=\s*(\d{1,3}(?:\.\d+)?)/m);
+          const content = col.replace(/^(?:[ \t]*\w+[ \t]*=[^=\n]*\n|[ \t]*\n)*={3,}[ \t]*(?:\n|$)/, "").replace(/^\s*flexGrow\s*=.*(?:\n|$)/, "");
+          return `:::col ${grow ? grow[1] : 1}\n${content}`;
+        });
+        return `:::columns\n${cols}\n:::`;
+      });
     }
 
     function parseMdBlocks(lines, ctx) {
@@ -5936,12 +6101,15 @@
             const cols = [[]];
             for (const il of inner) {
               const it = il.trim();
-              if (it === "|||" || /^:::col\b/i.test(it)) cols.push([]);
+              if (it === "|||" || /^:::col\b/i.test(it)) {
+                cols.push([]);
+                cols[cols.length - 1].grow = parseFloat(it.slice(6)) || 1;
+              }
               else cols[cols.length - 1].push(il);
             }
             const colHtml = cols
               .filter(c => c.some(l => l.trim() !== ""))
-              .map(c => `<div class="md-col">${parseMdBlocks(c, ctx)}</div>`)
+              .map(c => `<div class="md-col"${c.grow && c.grow !== 1 ? ` style="flex-grow:${c.grow}"` : ""}>${parseMdBlocks(c, ctx)}</div>`)
               .join("");
             out.push(`<div class="md-columns">${colHtml}</div>`);
             continue;
@@ -5955,8 +6123,7 @@
               colorKey = normalize(parts[0]);
               title = parts.slice(1).join(" ").trim();
             }
-            const titleHtml = title ? `<div class="md-frame-title">${parseMdInline(title, ctx)}</div>` : "";
-            out.push(`<div class="md-frame md-frame--${colorKey}" data-color="${colorKey}">${titleHtml}<div class="md-frame-body">${parseMdBlocks(inner, ctx)}</div></div>`);
+            out.push(mdFrameHtml(colorKey, title, inner, ctx));
             continue;
           }
 
@@ -5964,7 +6131,7 @@
             const parts = args.split(/\s+/);
             const rawType = normalize((parts[0] || "poznamka").split("|")[0]);
             const typeKey = CALLOUT_ALIASES[rawType] || "poznamka";
-            const varPart = (parts[0] || "").split("|")[1] || (/^[123]$/.test(parts[1] || "") ? parts[1] : "");
+            const varPart = [(parts[0] || "").split("|")[1], parts[1]].find(v => /^[123]$/.test(v || "")) || "";
             const titleStart = (/^[123]$/.test(parts[1] || "")) ? 2 : 1;
             const title = parts.slice(titleStart).join(" ").trim() || CALLOUT_DEFAULTS[typeKey];
             const varCls = varPart ? ` md-callout--v${varPart}` : "";
@@ -5983,7 +6150,7 @@
             continue;
           }
 
-          out.push(`<div class="md-callout md-callout--poznamka" data-type="poznamka"><div class="md-callout-body">${parseMdBlocks(inner, ctx)}</div></div>`);
+          out.push(`<div class="md-callout md-callout--poznamka" data-type="poznamka"><div class="md-callout-title">${parseMdInline(trimmed.slice(3).trim(), ctx)}</div><div class="md-callout-body">${parseMdBlocks(inner, ctx)}</div></div>`);
           continue;
         }
 
@@ -6020,11 +6187,11 @@
         }
 
         // Samostatný blok obrázku (![alt](url "title") nebo ![[soubor.png|šířka|popisek]])
-        const wikiImgLine = trimmed.match(/^!\[\[([^\]]+)\]\]$/);
+        const wikiImgLine = trimmed.match(/^!\[\[((?:(?!\]\][^\]]).)+)\]\]$/);
         if (wikiImgLine) {
           const spec = parseWikiImageSpec(wikiImgLine[1]);
           ctx.hasBlockRich = true;
-          out.push(renderRichImageHtml(spec.src, spec.caption || spec.src, spec.caption, spec.widthPx, true));
+          out.push(renderRichImageHtml(spec.src, spec.caption || spec.src, spec.caption, spec.widthPx, true, ctx.vault));
           i++;
           continue;
         }
@@ -6052,11 +6219,16 @@
             qLines.push(lines[i].replace(/^\s*>\s?/, ""));
             i++;
           }
-          const calloutMatch = qLines[0].trim().match(/^\[!([a-zA-Zá-žÁ-Ž]+)(?:\|([123]))?(?:\s+([123]))?\](?:\s+(.*))?$/);
-          if (calloutMatch) {
+          const calloutMatch = qLines[0].trim().match(/^\[!([a-zA-Zá-žÁ-Ž]+)(?:-([a-zA-Zá-žÁ-Ž]+))?(?:[\s|]*([123]))?\][+-]?(?:\s+(.*))?$/);
+          const frameColor = calloutMatch && normalize(calloutMatch[1]) === "ramecek" ? normalize(calloutMatch[2] || "seda") : "";
+          if (frameColor) {
+            ctx.hasBlockRich = true;
+            const title = (calloutMatch[4] || "").trim();
+            out.push(mdFrameHtml(typeof RICH_COLORS[frameColor] === "string" ? frameColor : "seda", title, qLines.slice(1), ctx));
+          } else if (calloutMatch) {
             ctx.hasBlockRich = true;
             const typeKey = CALLOUT_ALIASES[normalize(calloutMatch[1])] || "poznamka";
-            const variant = calloutMatch[2] || calloutMatch[3] || "";
+            const variant = calloutMatch[3] || "";
             const title = (calloutMatch[4] || "").trim() || CALLOUT_DEFAULTS[typeKey];
             const varCls = variant ? ` md-callout--v${variant}` : "";
             const varAttr = variant ? ` data-variant="${variant}"` : "";
@@ -6090,26 +6262,28 @@
           pLines.push(ct);
           i++;
         }
-        if (pLines.length > 0) {
-          out.push(`<p>${pLines.map(pl => parseMdInline(pl, ctx)).join("<br>")}</p>`);
-        } else {
+        if (pLines.length === 0) {
           i++;
+          if (/^[:~]+$/.test(trimmed)) continue;    // a stray mark, no text
+          pLines.push(trimmed);
         }
+        out.push(`<p>${pLines.map(pl => parseMdInline(pl, ctx)).join("<br>")}</p>`);
       }
 
       return out.join("\n");
     }
 
     function renderRichMarkdown(raw, node) {
-      const { meta, body } = extractYamlFrontmatter(raw);
+      const { meta, body } = extractYamlFrontmatter(dropMdMarks(raw));
       const ctx = {
         tokens: [],
         accentColor: (node && node.color) ? node.color : "#c894ff",
-        hasBlockRich: false
+        hasBlockRich: false,
+        vault: Boolean(node && node.vault)
       };
 
       // 1. Ochrana oplocených bloků (``` nebo ~~~) pro chronos, chart, latex/math i kód
-      let work = String(body || "").replace(/\r\n/g, "\n");
+      let work = convertColBlocks(String(body || "").replace(/\r\n/g, "\n"));
       const fencedRe = new RegExp(`(^|\\n)(${MD_FENCE}|~~~)([A-Za-z0-9_-]*)[^\\n]*\\n([\\s\\S]*?)\\n\\2[ \\t]*(?=\\n|$)`, "g");
       work = work.replace(fencedRe, (_, lead, _fence, langRaw, code) => {
         const lang = normalize(langRaw || "");
@@ -6263,7 +6437,7 @@
           factLis.forEach((li, idx) => {
             const rawFact = node.facts[idx];
             if (rawFact && hasRichMarkdownSyntax(rawFact)) {
-              li.innerHTML = parseMdInline(rawFact, ctxFacts);
+              li.innerHTML = parseMdInline(dropMdMarks(rawFact), ctxFacts);
             }
           });
         }
@@ -6307,7 +6481,7 @@
         conceptCard.classList.toggle("has-rich-content", shouldExpand);
         conceptCard.dataset.enhancedId = node.id;
         conceptCard.querySelectorAll('img[data-md-img="1"]').forEach(img => {
-          if (img.complete && img.naturalWidth === 0) mdImgFallback(img);
+          if (img.complete && img.naturalWidth === 0 && !img.hasAttribute("data-next")) mdImgFallback(img);
         });
         hydratePendingKatex(conceptCard);
       } catch (err) {
@@ -6330,10 +6504,6 @@
       pendingEnhanceNode = node;
     }
 
-    /* The original card renderer ended before the following tail was saved.
-       This block keeps the rich-card helper definitions above usable while
-       the complete replacement card renderer is supplied below. */
-    /*
     function openConceptCard(nodeId, pushHistory = true) {
       const node = nodeMap.get(nodeId);
       if (!node) return;
@@ -6396,394 +6566,1341 @@
           `;
         }
       }
-      */
+      if (node.chart && Array.isArray(node.chart.data) && node.chart.data.length > 0) {
+        mediaHtml += `
+          <div class="card-section">
+            <div class="sec-label">Graf</div>
+            <div class="md-body">${renderRichChartCard(node.chart, node.color)}</div>
+          </div>
+        `;
+      }
 
-    function closeConceptCard() {
-      state.openCardId = null;
-      document.body.classList.remove("card-open");
-      cardLayer.classList.remove("open");
-      cardLayer.setAttribute("aria-hidden", "true");
-    }
+      // Optional conflict resolution panel
+      let conflictHtml = "";
+      if (node.status === "conflict" && node.conflict) {
+        const cf = node.conflict;
+        // Texts from .md files are Markdown; their conflict is settled with /resolve, not here
+        const cfText = t => node.vault ? parseMdInline(t, { tokens: [], vault: true }) : esc(t);
+        conflictHtml = `
+          <div class="card-section">
+            <div class="conflict-box">
+              <div class="conflict-title">Zaznamenán rozpor ve zdrojích</div>
+              ${cf.oldText ? `<div class="conflict-row"><b>Původní znění:</b> ${cfText(cf.oldText)}${cf.oldSource ? `<span class="conflict-src">${esc(cf.oldSource)}</span>` : ""}</div>` : ""}
+              ${cf.newText ? `<div class="conflict-row"><b>Novější pojetí:</b> ${cfText(cf.newText)}${cf.newSource ? `<span class="conflict-src">${esc(cf.newSource)}</span>` : ""}</div>` : ""}
+              ${cf.suggestion ? `<div class="conflict-row"><b>Doporučení:</b> ${cfText(cf.suggestion)}</div>` : ""}
+              ${node.vault ? "" : `<div class="conflict-actions">
+                <button type="button" class="art-btn primary" data-conflict-action="accept-new">Přijmout novější</button>
+                <button type="button" class="art-btn" data-conflict-action="dismiss">Ponechat stávající</button>
+              </div>`}
+            </div>
+          </div>
+        `;
+      }
 
-    function openConceptCard(nodeId) {
-      const node = nodeMap.get(nodeId);
-      if (!node) return;
-
-      const th = node.theme ? themeMap.get(node.theme) : null;
-      const themeLabel = node.isFrontier ? "Hranice poznání" : (th ? th.label : "Obecné");
-      const subjectLabel = (node.predmet && node.predmet.length)
-        ? node.predmet.join(" · ")
-        : (node.isFrontier ? "Okraj" : "Pojem");
-      const aliases = [node.en, ...(node.aliases || [])].filter(Boolean).join(" · ");
-      const facts = Array.isArray(node.facts) && node.facts.length
-        ? `<div class="card-section"><div class="sec-label">Fakta</div><ul class="card-facts">${node.facts.map(f => `<li>${esc(f)}</li>`).join("")}</ul></div>`
-        : "";
-      const chart = node.chart && Array.isArray(node.chart.data) && node.chart.data.length
-        ? `<div class="card-section"><div class="sec-label">Graf</div><div class="md-body">${renderRichChartCard(node.chart, node.color)}</div></div>`
-        : "";
-
-      const neighbors = Array.from((adj.get(node.id) || new Map()).entries())
-        .map(([id, why]) => ({ node: nodeMap.get(id), why }))
-        .filter(v => v.node)
-        .sort((a, b) => a.node.title.localeCompare(b.node.title, "cs"));
-      const neighborHtml = neighbors.length
-        ? `<div class="card-section"><div class="sec-label">Souvislosti</div><div class="conn-list">${neighbors.map(v => {
-            const neighborTheme = v.node.theme ? themeMap.get(v.node.theme) : null;
-            const dotColor = v.node.isFrontier ? "transparent" : (neighborTheme ? neighborTheme.color : v.node.color || "#6c7078");
-            const frontierClass = v.node.isFrontier ? " is-frontier" : "";
-            return `<button type="button" class="conn-cell" data-node-id="${esc(v.node.id)}">
-              <span class="conn-cell-top">
-                <span class="conn-cell-left"><span class="conn-cell-dot${frontierClass}" style="background:${esc(dotColor)}"></span><span>${esc(v.node.title)}</span></span>
-                <span class="conn-cell-arrow">→</span>
-              </span>
-              ${v.why ? `<span class="conn-cell-why">${esc(v.why)}</span>` : ""}
-            </button>`;
-          }).join("")}</div></div>`
-        : "";
-
-      conceptCard.classList.remove("has-rich-content");
-      delete conceptCard.dataset.enhancedId;
+      conceptCard.style.setProperty("--nc", node.color);
       conceptCard.innerHTML = `
-        <div class="card-accent" style="--nc:${esc(node.color || "#6c7078")}"></div>
+        <div class="card-accent"></div>
         <div class="card-meta-bar">
-          <div class="meta-theme-cell"><span class="meta-theme-sq${node.isFrontier ? " is-frontier" : ""}"></span><span class="meta-theme-name">${esc(themeLabel)}</span></div>
+          <div class="meta-theme-cell">
+            <span class="meta-theme-sq${node.isFrontier ? " is-frontier" : ""}"></span>
+            <span class="meta-theme-name">${esc(themeLabel)}</span>
+          </div>
           <div class="meta-right-group">
-            <div class="meta-subject-cell">${esc(subjectLabel)}</div>
-            <button type="button" class="meta-action-btn" id="btnCloseConceptCard" aria-label="Zavřít">×</button>
+            <span class="meta-subject-cell">${esc(subjectLabel)}</span>
+            ${state.cardHistory.length > 0 ? `<button type="button" class="meta-action-btn" id="btnCardBack" title="Zpět">←</button>` : ""}
+            <button type="button" class="meta-action-btn" id="btnCardClose" title="Zavřít (Esc)">×</button>
           </div>
         </div>
         <div class="card-scroll">
           <div class="card-section">
             <h2 class="card-title">${esc(node.title)}</h2>
-            ${aliases ? `<div class="card-aliases">${esc(aliases)}</div>` : ""}
+            ${aliasParts.length > 0 ? `<div class="card-aliases">${esc(aliasParts.join(" · "))}</div>` : ""}
             ${buildBadgesHtml(node, null)}
           </div>
-          ${node.def ? `<div class="card-section"><div class="sec-label">Definice</div><p class="card-def">${esc(node.def)}</p></div>` : ""}
-          ${facts}${chart}${neighborHtml}
-        </div>`;
+          <div class="card-section">
+            <div class="sec-label">${node.isFrontier ? "Navazující oblast" : "Definice"}</div>
+            <p class="card-def">${esc(node.isFrontier ? (node.why || "Okrajový pojem k dalšímu studiu.") : (node.def || "Definice zatím nebyla doplněna."))}</p>
+          </div>
+          ${node.facts && node.facts.length > 0 ? `
+            <div class="card-section">
+              <div class="sec-label">Klíčová fakta</div>
+              <ul class="card-facts">${node.facts.map(f => `<li>${esc(f)}</li>`).join("")}</ul>
+            </div>
+          ` : ""}
+          ${conflictHtml}
+          ${mediaHtml}
+          ${neighbors.length > 0 ? `
+            <div class="card-section">
+              <div class="sec-label">Související pojmy (${neighbors.length})</div>
+              <div class="conn-list">
+                ${neighbors.map(({ nb, why }) => `
+                  <button type="button" class="conn-cell" data-target-id="${esc(nb.id)}">
+                    <div class="conn-cell-top">
+                      <span class="conn-cell-left">
+                        <span class="conn-cell-dot${nb.isFrontier ? " is-frontier" : ""}" style="background:${esc(nb.color)}"></span>
+                        <span>${esc(nb.title)}</span>
+                        ${nb.status === "conflict" ? `<span class="conflict-tag">ROZPOR</span>` : ""}
+                      </span>
+                      <span class="conn-cell-arrow">→</span>
+                    </div>
+                    ${why ? `<div class="conn-cell-why">${esc(why)}</div>` : ""}
+                  </button>
+                `).join("")}
+              </div>
+            </div>
+          ` : ""}
+        </div>
+        <div class="card-footer">
+          <span class="path">${esc(node.source || state.sourceName)}</span>
+          <span class="ro-badge">${node.isFrontier ? "Hranice" : "Pojem"}</span>
+        </div>
+      `;
 
-      state.openCardId = node.id;
-      document.body.classList.add("card-open");
-      cardLayer.classList.add("open");
-      cardLayer.setAttribute("aria-hidden", "false");
-      scheduleConceptCardEnhance(node);
-    }
+      const btnClose = conceptCard.querySelector("#btnCardClose");
+      if (btnClose) btnClose.addEventListener("click", () => closeConceptCard());
 
-    function requestRender() {
-      renderGraph();
-    }
+      const btnBack = conceptCard.querySelector("#btnCardBack");
+      if (btnBack) {
+        btnBack.addEventListener("click", () => {
+          const prevId = state.cardHistory.pop();
+          if (prevId) openConceptCard(prevId, false);
+        });
+      }
 
-    function animateSearchPullNodes(dt) {
-      const isSearch = Boolean(state.searchQuery) && !state.isMobile && !state.openCardId;
-      let isMoving = false;
+      conceptCard.querySelectorAll(".conn-cell").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const targetId = btn.getAttribute("data-target-id");
+          if (targetId) openConceptCard(targetId, true);
+        });
+      });
 
-      for (const n of nodes) {
-        if (n === state.draggedNode) continue;
-        const slot = isSearch ? state.searchSlots.get(n.id) : null;
-
-        if (slot) {
-          const target = screenToWorld(slot.sx, slot.sy);
-          n._pullT = Math.min(1, n._pullT + (1 - n._pullT) * 0.16 * dt);
-          n._pullActive = true;
-          const spring = 1 - Math.pow(0.72, dt);
-          n.dispVx += (target.x - n.dispX) * spring * 0.44;
-          n.dispVy += (target.y - n.dispY) * spring * 0.44;
-          n.dispVx *= Math.pow(0.68, dt);
-          n.dispVy *= Math.pow(0.68, dt);
-          n.dispX += n.dispVx * dt;
-          n.dispY += n.dispVy * dt;
-          if (Math.abs(target.x - n.dispX) > 0.35 || Math.abs(target.y - n.dispY) > 0.35) {
-            isMoving = true;
+      conceptCard.querySelectorAll("[data-conflict-action]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const action = btn.getAttribute("data-conflict-action");
+          if (action === "accept-new" && node.conflict && node.conflict.newText) {
+            node.def = node.conflict.newText;
+            if (node.conflict.newSource) node.source = node.conflict.newSource;
           }
-        } else if (n._pullActive) {
-          n._pullT = Math.max(0, n._pullT - 0.14 * dt);
-          const spring = 1 - Math.pow(0.72, dt);
-          n.dispVx += (n.x - n.dispX) * spring * 0.44;
-          n.dispVy += (n.y - n.dispY) * spring * 0.44;
-          n.dispVx *= Math.pow(0.68, dt);
-          n.dispVy *= Math.pow(0.68, dt);
-          n.dispX += n.dispVx * dt;
-          n.dispY += n.dispVy * dt;
-          if (n._pullT <= 0.001 ||
-              (Math.abs(n.x - n.dispX) < 0.5 && Math.abs(n.y - n.dispY) < 0.5)) {
-            n._pullActive = false;
-            n._pullT = 0;
-            n.dispX = n.x;
-            n.dispY = n.y;
-            n.dispVx = 0;
-            n.dispVy = 0;
-          } else {
-            isMoving = true;
-          }
-        }
-      }
+          node.status = "";
+          node.conflict = null;
+          openConceptCard(node.id, false);
+          requestRender();
+        });
+      });
 
-      if (isSearch) positionDesktopSearchLabels();
-      return isMoving;
-    }
-
-    function startAnimationLoop() {
-      let lastTime = performance.now();
-      let physicsAlpha = 1;
-      let mobileFrameCounter = 0;
-      function frame(now) {
-        const dt = Math.min(2, Math.max(0.5, (now - lastTime) / 16.67));
-        lastTime = now;
-        const isSearch = Boolean(state.searchQuery) && !state.isMobile && !state.openCardId;
-        mobileFrameCounter++;
-        const runPhysics = !state.isMobile || mobileFrameCounter % 2 === 0;
-        if (!isSearch && !state.openCardId && runPhysics) {
-          stepPhysics(physicsAlpha, dt);
-          physicsAlpha *= 0.995;
-        }
-        const movingSearch = animateSearchPullNodes(dt);
-        if (movingSearch || isSearch || state.cameraAnimActive || state.draggedNode || state.isPointerInteracting || state.simAlpha > 0.035) {
-          renderGraph();
-        }
-        requestAnimationFrame(frame);
-      }
-      requestAnimationFrame(frame);
-    }
-
-    function updateMobileViewport() {
-      if (!window.visualViewport) return;
-      const vv = window.visualViewport;
-      document.documentElement.style.setProperty("--vv-height", `${Math.round(vv.height)}px`);
-      document.documentElement.style.setProperty("--vv-top", `${Math.round(vv.offsetTop)}px`);
-      const keyboardOpen = state.isMobile && vv.height < window.innerHeight * 0.72;
-      document.body.classList.toggle("keyboard-open", keyboardOpen);
-    }
-
-    if (window.visualViewport) {
-      window.visualViewport.addEventListener("resize", updateMobileViewport);
-      window.visualViewport.addEventListener("scroll", updateMobileViewport);
-    }
-    updateMobileViewport();
-
-    async function autoloadDataset() {
-      try {
-        const base = document.baseURI.replace(/[^/]*$/, "");
-        const url = `${base}data.json?_=${Date.now()}`;
-        const response = await fetch(url, { cache: "no-store" });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const raw = parseJsonSafe(await response.text());
-        loadDataset(raw);
-      } catch (err) {
-        try {
-          loadDataset({ sourceName: "Ukázková data", themes: [], concepts: DEMO_CONCEPTS, frontier: DEMO_FRONTIER, edges: DEMO_EDGES });
-        } catch (fallbackErr) {
-          console.error("Nepodařilo se načíst ani demo data:", fallbackErr);
-          loadErrorMsg.textContent = "Data se nepodařilo načíst.";
-          loadErrorBanner.classList.add("visible");
-        }
-      }
-
-      resizeCanvases();
       requestRender();
-      startAnimationLoop();
     }
 
-    let pointerDownAt = null;
-    let pointerMoved = false;
-    const activePointers = new Map();
-    let pinchStart = null;
-    edgesCanvas.addEventListener("click", ev => {
-      if (pointerMoved) {
-        pointerMoved = false;
-        return;
+    function closeConceptCard(silent = false) {
+      if (!state.openCardId && !cardLayer.classList.contains("open")) return;
+      state.openCardId = null;
+      state.cardHistory = [];
+      document.body.classList.remove("card-open");
+      cardLayer.classList.remove("open");
+      cardLayer.setAttribute("aria-hidden", "true");
+      if (!silent) {
+        if (state.searchQuery && !state.isMobile) renderDesktopSearchUI();
+        requestRender();
       }
-      const found = findNodeAtScreen(ev.clientX, ev.clientY);
-      if (found) openConceptCard(found.id);
-    });
+    }
 
-    cardBackdrop.addEventListener("click", closeConceptCard);
-    conceptCard.addEventListener("click", ev => {
-      if (ev.target && ev.target.id === "btnCloseConceptCard") closeConceptCard();
-      const link = ev.target && ev.target.closest ? ev.target.closest("[data-node-id]") : null;
-      if (link) openConceptCard(link.dataset.nodeId);
-    });
-    let pointerMode = null;
-    let pointerStart = null;
-    let pointerCamStart = null;
+    /* =====================================================================
+       External Data Loaders (data.json, Drag & Drop JSON, Markdown Folders)
+       ===================================================================== */
+    function showLoadError(htmlMsg) {
+      loadErrorMsg.innerHTML = htmlMsg;
+      loadErrorBanner.classList.add("visible");
+    }
 
-    edgesCanvas.addEventListener("pointerdown", ev => {
-      if (ev.button !== undefined && ev.button !== 0) return;
-      edgesCanvas.setPointerCapture?.(ev.pointerId);
-      activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-      pointerDownAt = { x: ev.clientX, y: ev.clientY };
-      pointerMoved = false;
-      if (activePointers.size >= 2) {
-        const pts = Array.from(activePointers.values());
-        const rect = edgesCanvas.getBoundingClientRect();
-        const cx = (pts[0].x + pts[1].x) * 0.5 - rect.left;
-        const cy = (pts[0].y + pts[1].y) * 0.5 - rect.top;
-        pinchStart = {
-          distance: Math.max(1, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)),
-          scale: state.cam.scale,
-          anchor: screenToWorld(cx, cy)
+    function hideLoadError() {
+      loadErrorBanner.classList.remove("visible");
+      loadErrorMsg.innerHTML = "";
+    }
+
+    function openFolderModal() {
+      state.folderModalOpen = true;
+      folderModalLayer.classList.add("open");
+      folderModalLayer.setAttribute("aria-hidden", "false");
+      btnReloadFolder.style.display = state.dirHandle ? "inline-block" : "none";
+      folderModalStatus.textContent = "";
+    }
+
+    function closeFolderModal() {
+      if (!state.folderModalOpen) return;
+      state.folderModalOpen = false;
+      folderModalLayer.classList.remove("open");
+      folderModalLayer.setAttribute("aria-hidden", "true");
+    }
+
+    function loadDemoDataset() {
+      hideLoadError();
+      loadDataset({
+        sourceName: "Základní ukázka",
+        themes: DEMO_THEMES,
+        concepts: DEMO_CONCEPTS,
+        frontier: DEMO_FRONTIER,
+        edges: DEMO_EDGES
+      });
+    }
+
+    function loadJsonText(rawText, fallbackName = "data.json") {
+      const parsed = parseJsonSafe(rawText);
+      if (!parsed || typeof parsed !== "object") {
+        throw new Error("Neplatná struktura JSON souboru.");
+      }
+      if (!parsed.sourceName) parsed.sourceName = fallbackName;
+      hideLoadError();
+      loadDataset(parsed);
+      folderModalStatus.textContent = `Načteno: ${parsed.sourceName} (${activeConcepts.length} pojmů, ${links.length} vazeb).`;
+    }
+
+    /* Concept a [[link]] leads to; "" for school notes such as [[Škola/Biologie/Buňka#Energie]] */
+    function linkTarget(inner) {
+      const name = String(inner).split("|")[0].replace(/\\$/, "").split(/[#^]/)[0].trim()
+        .replace(/^(?:.*\/)?pojmy\//i, "").replace(/\.md$/i, "").normalize("NFC");
+      return name.includes("/") ? "" : name;
+    }
+
+    /* Text without Markdown marks, for places that show plain text */
+    function plainInline(text) {
+      return String(text || "")
+        .replace(/(!?)\[\[(.+?)\]\]/g, (_, image, inner) => image ? "" : inner.split("|").pop())
+        .replace(/<\/?(?:u|b|i|sup|sub|mark|br|em|strong|del|span|div)\b[^<>]*>/gi, " ")
+        .replace(/==|~~|`/g, "")
+        // Stars inside a word or a formula (2*3*4) are not marks
+        .replace(/(^|[^\p{L}\p{N}])\*\*(?!\s)((?:[^*]|\*(?!\*))+)\*\*|\*\*(?!\s)((?:[^*]|\*(?!\*))+)\*\*(?![\p{L}\p{N}])|\*\*\s*$/gu, "$1$2$3")
+        .replace(/(^|[^\p{L}\p{N})\]*])\*([^\s*](?:[^*]*[^\s*])?)\*(?![\p{L}\p{N}(\[*])/gu, "$1$2")
+        .replace(/\s+/g, " ").trim();
+    }
+
+    /**
+     * Reads one concept file. The format is described at the top of brain.py.
+     * Lines shown elsewhere on the card (definition, conflict, connections) are left out of the body,
+     * unless there is a picture in them.
+     */
+    function readConceptFile(path, rawText) {
+      const text = dropMdMarks(rawText).replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/[\u2028\u2029]/g, " ").normalize("NFC");
+      const { meta, body } = extractYamlFrontmatter(text);
+      if (!meta && /^---[ \t]*\n[^\n:]+:/.test(text)) throw new Error("Hlavička nemá konec.");
+      const values = new Map(Object.entries(meta || {}).map(([k, v]) =>
+        [k.replace(/_/g, ""), [].concat(v).map(plainInline).filter(Boolean)]));
+      const list = key => values.get(key) || [];
+      const lines = body.split("\n");
+      const used = new Set();
+
+      // 0 = text, 1 = text in columns, 2 = code or a fence line
+      const open = [];
+      const kind = lines.map(line => {
+        const fence = line.match(/^[\s>]*(`{3,}|~{3,})\s*([^`]*)$/);
+        const inCode = open.length > 0 && open[open.length - 1].code;
+        if (fence && !fence[2]) {
+          for (let at = open.length - 1; at >= 0; at--) {
+            if (fence[1].startsWith(open[at].mark)) { open.length = at; return 2; }
+          }
+        }
+        if (fence && !inCode) {
+          open.push({ mark: fence[1], code: !/^col(-md)?(\s|$)/.test(fence[2]) });
+          return 2;
+        }
+        return inCode ? 2 : (open.length > 0 ? 1 : 0);
+      });
+
+      const stem = dropMdMarks(path).split("/").pop().replace(/\.md$/i, "").normalize("NFC");
+      const title = list("name").join(" ") || stem;
+      const heading = i => {
+        const m = kind[i] === 0 && lines[i].match(/^ {0,3}(#{1,6})\s+(.+?)[\s#]*$/);
+        return m ? (m[2].includes("![") ? m[2] : plainInline(m[2])) : "";
+      };
+      const isQuote = i => i < lines.length && kind[i] === 0 && /^\s*>/.test(lines[i]);
+      const unquote = i => lines[i].replace(/^\s*>\s?/, "");
+      const calloutAround = i => {
+        let from = i;
+        while (from > 0 && !/^\[!/.test(unquote(from).trim())) from--;
+        let to = from + 1;
+        while (isQuote(to)) to++;
+        return { from, to, title: unquote(from).trim().replace(/^\[![^\]]*\][+-]?\s*/, "") };
+      };
+      const use = (from, to) => { for (let i = from; i < to; i++) used.add(i); };
+
+      const first = lines.findIndex(l => l.trim());
+      if (first >= 0 && /^#\s/.test(lines[first]) && normalize(heading(first)) === normalize(title)) used.add(first);
+
+      // "## Souvislosti": - [[X]] — reason
+      const connections = [];
+      const sections = [];
+      let section = null;
+      lines.forEach((line, i) => {
+        if (heading(i)) {
+          section = normalize(heading(i)).replace(/[^a-z]/g, "") === "souvislosti" ? { from: i, to: i + 1 } : null;
+          if (section) sections.push(section);
+          return;
+        }
+        if (!section) return;
+        section.to = i + 1;
+        const m = kind[i] === 0 && line.match(/^\s*(?:[-*+]|\d+[.)])\s+[*_]*((?:(?:\s*(?:,|a|\+|\/)\s*)?\[\[.+?\]\])+)[*_]*\s*(?:[—–:-]+\s+)?(.*)$/);
+        if (m) {
+          connections.push({
+            line: i,
+            targets: Array.from(m[1].matchAll(/\[\[(.+?)\]\]/g), t => linkTarget(t[1])),
+            why: plainInline(m[2])
+          });
+        }
+      });
+
+      // "> [!warning] Rozpor" with the lines A, B and Doporučení
+      const status = normalize(list("status").join(" "));
+      let conflict = null;
+      const warning = status === "conflict"
+        ? lines.findIndex((l, i) => isQuote(i) && /^\s*>\s*\[![^\]]+\][+-]?\s*rozpor\s*$/i.test(l)) : -1;
+      if (warning >= 0) {
+        const box = calloutAround(warning);
+        const parts = { A: "", B: "", D: "" };
+        let lost = false;    // any other line: the box stays an ordinary callout with all its text
+        for (let i = box.from + 1; i < box.to; i++) {
+          const m = unquote(i).match(/^[\s*_-]*(A(?:[*_]*\s*\(dosud\))?|B(?:[*_]*\s*\(nově\))?|[Dd]oporučení)[\s*_]*:[*_]*\s*(.*)$/);
+          const part = m && m[1][0].toUpperCase();
+          if (m) parts[part] = `${parts[part]} ${m[2]}`.replace(/\s+/g, " ").trim();
+          else if (unquote(i).trim()) lost = true;
+        }
+        if (parts.A && parts.B && !lost) {
+          const split = s => s.match(/^(.*?[^!])\s*[—–-]?\s*((?:\[\[[^\]]+\]\][\s,;.]*)+)$/) || [s, s, ""];
+          const a = split(parts.A);
+          const b = split(parts.B);
+          conflict = { oldText: a[1], oldSource: plainInline(a[2]), newText: b[1], newSource: plainInline(b[2]), suggestion: parts.D };
+          use(box.from, box.to);
+        }
+      }
+
+      // Definition as in brain.py: the first [!zakon] callout, else the first ordinary text
+      let def = "";
+      let plainAt = -1;
+      let lawAt = -1;
+      let callout = "";
+      for (let i = 0; i < lines.length && lawAt < 0; i++) {
+        if (used.has(i) || kind[i] === 2 || sections.some(s => i >= s.from && i < s.to)) continue;
+        const inQuote = /^\s*>/.test(lines[i]);
+        const line = lines[i].replace(/^[\s>]+/, "").trim();
+        const type = line.match(/^\[!(.+?)\]/);
+        if (type || !inQuote) callout = type ? normalize(type[1]) : "";
+        const bullet = line.match(/^(?:[-*+]|\d+[.)])\s+/);
+        const content = bullet ? line.slice(bullet[0].length) : line;
+        if (type || (bullet && content.startsWith("[[")) || /^(#|\||\$\$|<div|---|===|\w+=\S*$)/.test(content) ||
+          !/[\p{L}\p{N}]/u.test(content.replace(/!?\[\[.+?\]\]/g, ""))) continue;
+        if (callout.startsWith("zakon")) lawAt = i;
+        else if (plainAt < 0 && !inQuote) plainAt = i;
+      }
+      if (lawAt >= 0 && kind[lawAt] === 0) {
+        const box = calloutAround(lawAt);
+        const own = box.title && !["definice", normalize(title)].includes(normalize(plainInline(box.title)));
+        def = (own ? `**${plainInline(box.title)}**\n` : "") + lines.slice(box.from + 1, box.to).map(l => l.replace(/^\s*>\s?/, "")).join("\n").trim();
+        use(box.title.includes("![") ? box.from + 1 : box.from, box.to);
+      } else if (lawAt >= 0 || plainAt >= 0) {
+        const at = lawAt >= 0 ? lawAt : plainAt;
+        const bulletRe = /^[\s>]*(?:[-*+]|\d+[.)])\s+/;
+        let to = at + 1;
+        if (kind[at] === 0) {
+          while (!bulletRe.test(lines[at]) && to < lines.length && kind[to] === 0 && lines[to].trim() &&
+            !bulletRe.test(lines[to]) && !/^\s*(#|>|\||\$\$|<div|---|===|!\[|\[\[)/.test(lines[to])) to++;
+          use(at, to);
+        }
+        def = lines.slice(at, to).join("\n").replace(bulletRe, "").replace(/^[\s>]+/, "").trim();
+      }
+
+      return { path, stem, title, list, status, def, conflict, connections, sections, lines, kind, used };
+    }
+
+    /* Turns .md files into the dataset the map uses; names of unreadable files are added to bad */
+    function parseMarkdownEntries(entries, folderLabel = "Složka Markdown", bad = []) {
+      const files = [];
+      for (const { path, text } of entries) {
+        try { files.push(readConceptFile(path, text)); } catch (_) { bad.push(path); }
+      }
+      if (files.length === 0) {
+        throw new Error(entries.length > 0 ? "Žádný .md soubor nejde přečíst." : "Ve složce nebyly nalezeny žádné .md poznámky ani data.json.");
+      }
+
+      // Links lead to file names first, then to names and aliases
+      const ids = new Map();
+      const taken = new Set();
+      for (const f of files) {
+        f.id = taken.has(f.stem) ? f.path : f.stem;
+        taken.add(f.id);
+      }
+      const addName = (name, id) => {
+        for (const key of [name.toLowerCase(), normalize(name)]) if (key && !ids.has(key)) ids.set(key, id);
+      };
+      files.forEach(f => addName(f.stem, f.id));
+      files.forEach(f => [f.title, ...f.list("aliases")].forEach(name => addName(name, f.id)));
+      const findId = (name, own) => {
+        const id = ids.get(name.toLowerCase()) || ids.get(normalize(name));
+        return id === own ? "" : (id || "");
+      };
+
+      // Islands: the colour depends on the names only, not on the order of files
+      const themes = new Map();
+      for (const f of files) {
+        const folder = f.path.split("/").slice(-2, -1)[0] || "";
+        f.themeLabel = f.list("tema")[0] || f.list("theme")[0] || f.list("predmet")[0] || (/^(pojmy)?$/i.test(folder) ? "Poznámky" : folder);
+        f.theme = `t-${normalize(f.themeLabel)}`;
+        if (!themes.has(f.theme)) themes.set(f.theme, { id: f.theme, label: f.themeLabel, color: "" });
+      }
+      const colors = new Set();
+      for (const id of Array.from(themes.keys()).sort()) {
+        let at = parseInt(hashString(id), 16) % THEME_PALETTE.length;
+        while (colors.has(at) && colors.size < THEME_PALETTE.length) at = (at + 1) % THEME_PALETTE.length;
+        colors.add(at);
+        themes.get(id).color = THEME_PALETTE[at];
+      }
+
+      const edges = new Map();
+      const connect = (a, b, why) => {
+        const key = [a, b].sort().join("\0");
+        const edge = edges.get(key);
+        if (!edge) edges.set(key, [a, b, why]);
+        else if (why && !edge[2].split(" · ").includes(why)) edge[2] = edge[2] ? `${edge[2]} · ${why}` : why;
+      };
+
+      const concepts = files.map(f => {
+        for (const c of f.connections) {
+          const found = c.targets.map(name => findId(name, f.id));
+          found.filter(Boolean).forEach(id => connect(f.id, id, c.why));
+          if (found.every(Boolean) && !f.lines[c.line].includes("![")) f.used.add(c.line);     // a missing concept stays visible in the text
+        }
+        // A plain note without the section: every link is a connection
+        if (f.sections.length === 0) {
+          f.lines.forEach((line, i) => {
+            if (f.kind[i] === 2) return;
+            for (const m of line.replace(/`[^`]*`/g, "").matchAll(/(!?)\[\[(.+?)\]\]/g)) {
+              const id = !m[1] && findId(linkTarget(m[2]), f.id);
+              if (id) connect(f.id, id, "");
+            }
+          });
+        }
+        const left = f.lines.map((line, i) => f.used.has(i) ? "" : line);
+        for (const s of f.sections) {
+          if (left.slice(s.from + 1, s.to).every(line => !line.trim())) left.fill("", s.from, s.to);
+        }
+        const body = left.join("\n").replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "").trimEnd();
+        const themes = f.list("tema");
+        return {
+          id: f.id,
+          title: f.title,
+          en: f.list("en").join(" "),
+          aliases: f.list("aliases"),
+          theme: f.theme,
+          predmet: f.list("predmet"),
+          tema: themes[0] || "",
+          tema_sek: [...themes.slice(1), ...f.list("sekundarnitema")],
+          def: f.def,
+          body: body.startsWith("---") ? `\n${body}` : body,    // a divider, not a header
+          image: f.list("image").join(" "),
+          source: f.path,
+          status: f.status,
+          conflict: f.conflict,
+          vault: true
         };
-        pointerMode = "pinch";
-        state.draggedNode = null;
-        state.pendingDragNode = null;
-        state.isPointerInteracting = true;
-        pointerMoved = true;
+      });
+
+      return {
+        sourceName: folderLabel,
+        themes: Array.from(themes.values()),
+        concepts,
+        frontier: [],
+        edges: Array.from(edges.values())
+      };
+    }
+
+    /* A failed drop on the map: the folder window is closed, so its status line would not be seen */
+    function reportFileProblem(message) {
+      folderModalStatus.textContent = message;
+      if (!state.folderModalOpen) showLoadError(esc(message));
+    }
+
+    /**
+     * Loads concepts from .md files: [{ path, read() -> bytes }]. A file that cannot be read
+     * is left out and counted in the banner. Throws when there is nothing to show, returns false
+     * when something else was opened since the given version of the map.
+     */
+    async function loadMarkdownFiles(files, label, version = aiState.datasetVersion) {
+      const entries = [];
+      const bad = [];
+      let next = 0;
+      const worker = async () => {
+        while (next < files.length) {
+          const i = next++;
+          try {
+            entries[i] = { path: files[i].path, text: new TextDecoder("utf-8", { fatal: true }).decode(await files[i].read()) };
+          } catch (_) {
+            bad.push(files[i].path);
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: 12 }, worker));
+      if (version !== aiState.datasetVersion) return false;
+      const dataset = parseMarkdownEntries(entries.filter(Boolean), label, bad);
+      hideLoadError();
+      loadDataset(dataset);
+      if (bad.length > 0) {
+        const names = bad.slice(0, 3).map(p => `<b>${esc(p.split("/").pop())}</b>`).join(", ");
+        showLoadError(`Nepodařilo se přečíst ${bad.length} z ${files.length} pojmů: ${names}${bad.length > 3 ? " a další" : ""}. Ostatní jsou v mapě.`);
+      }
+      return true;
+    }
+
+    /* Concepts listed in secondbrain/index/manifest.json; false when there are none, throws when it cannot be read */
+    async function loadVault(version) {
+      const base = `${getBaseDirPath()}secondbrain/`;
+      let names = [];
+      try {
+        const res = await fetch(`${base}index/manifest.json?_=${Date.now()}`, {
+          cache: "no-store",
+          signal: AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined
+        });
+        if (res.ok) names = await res.json();
+      } catch (_) {
+        names = null;
+      }
+      if (!Array.isArray(names)) throw new Error("manifest.json neodpovídá, nebo to není seznam");
+      names = Array.from(new Set(names.filter(n => typeof n === "string" && /\.md$/i.test(n))));
+      if (names.length === 0) return false;
+
+      return loadMarkdownFiles(names.map(name => ({
+        path: `secondbrain/pojmy/${name}`,
+        read: async () => {
+          // The same name can be stored with composed or decomposed diacritics
+          for (const form of new Set([name, name.normalize("NFC"), name.normalize("NFD")])) {
+            const res = await fetch(`${base}pojmy/${encodeURIComponent(form)}`, {
+              cache: "no-cache",
+              signal: AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined
+            });
+            if (res.ok) return res.arrayBuffer();
+          }
+          throw new Error("HTTP");
+        }
+      })), "Moje pojmy", version);
+    }
+
+    /* In a whole vault only secondbrain/pojmy/ counts, not school notes or the script's .json files */
+    function onlyConcepts(files) {
+      return files.filter(f => /(^|\/)pojmy\/[^/]+\.md$/i.test(f.path));
+    }
+
+    function registerImageBlob(file, relPath) {
+      const url = URL.createObjectURL(file);
+      if (relPath) customImages.set(relPath.normalize("NFC"), url);
+      customImages.set(file.name.normalize("NFC"), url);
+    }
+
+    async function handleFileList(fileList, label = "Vybrané soubory") {
+      const files = Array.from(fileList || []);
+      if (files.length === 0) return;
+
+      // Register any dropped/picked images for concept cards
+      const jsonFiles = [];
+      const mdFiles = [];
+      for (const f of files) {
+        const rel = f.webkitRelativePath || f.name;
+        if (/\.(png|jpe?g|webp|gif|svg)$/i.test(f.name)) {
+          registerImageBlob(f, rel);
+        } else if (/\.json$/i.test(f.name) && !/embeddings\.json$/i.test(f.name)) {
+          jsonFiles.push(f);
+        } else if (/\.md$/i.test(f.name)) {
+          mdFiles.push({ path: rel, read: () => f.arrayBuffer() });
+        }
+      }
+
+      try {
+        const concepts = onlyConcepts(mdFiles);
+        if (jsonFiles.length > 0 && concepts.length === 0) {
+          const preferred = jsonFiles.find(f => /^data\.json$/i.test(f.name)) || jsonFiles[0];
+          const text = await preferred.text();
+          loadJsonText(text, preferred.name);
+          closeFolderModal();
+          return;
+        }
+        if (mdFiles.length > 0) {
+          await loadMarkdownFiles(concepts.length > 0 ? concepts : mdFiles, label);
+          folderModalStatus.textContent = `Načteno ${activeConcepts.length} Markdown poznámek.`;
+          closeFolderModal();
+          return;
+        }
+        reportFileProblem("Nebyl nalezen žádný podporovaný soubor (.json nebo .md).");
+      } catch (err) {
+        reportFileProblem(`Chyba načítání: ${err && err.message ? err.message : err}`);
+      }
+    }
+
+    async function collectDirectoryFiles(dirHandle, prefix = "") {
+      const results = [];
+      for await (const entry of dirHandle.values()) {
+        const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+        if (entry.kind === "file") {
+          const file = await entry.getFile();
+          results.push({ file, rel });
+        } else if (entry.kind === "directory" && !entry.name.startsWith(".")) {
+          const nested = await collectDirectoryFiles(entry, rel);
+          results.push(...nested);
+        }
+      }
+      return results;
+    }
+
+    async function loadFromDirectoryHandle(dirHandle) {
+      try {
+        state.dirHandle = dirHandle;
+        btnReloadFolder.style.display = "inline-block";
+        const collected = await collectDirectoryFiles(dirHandle);
+        const jsonEntries = [];
+        const mdEntries = [];
+
+        for (const item of collected) {
+          if (/\.(png|jpe?g|webp|gif|svg)$/i.test(item.file.name)) {
+            registerImageBlob(item.file, item.rel);
+          } else if (/\.json$/i.test(item.file.name) && !/embeddings\.json$/i.test(item.file.name)) {
+            jsonEntries.push(item);
+          } else if (/\.md$/i.test(item.file.name)) {
+            mdEntries.push({ path: item.rel, read: () => item.file.arrayBuffer() });
+          }
+        }
+
+        const concepts = onlyConcepts(mdEntries);
+        if (jsonEntries.length > 0 && concepts.length === 0) {
+          const preferred = jsonEntries.find(x => /^data\.json$/i.test(x.file.name)) || jsonEntries[0];
+          const text = await preferred.file.text();
+          loadJsonText(text, `${dirHandle.name} / ${preferred.file.name}`);
+          closeFolderModal();
+          return;
+        }
+        if (mdEntries.length > 0) {
+          await loadMarkdownFiles(concepts.length > 0 ? concepts : mdEntries, dirHandle.name);
+          closeFolderModal();
+          return;
+        }
+        reportFileProblem(`Ve složce „${dirHandle.name}“ nebyl nalezen žádný .json ani .md soubor.`);
+      } catch (err) {
+        reportFileProblem(`Chyba čtení složky: ${err && err.message ? err.message : err}`);
+      }
+    }
+
+    async function tryAutoloadDataJson() {
+      const params = new URLSearchParams(location.search);
+
+      // Optional stress-test benchmark via ?benchmark=1000
+      const benchParam = params.get("benchmark");
+      if (benchParam) {
+        const count = Math.max(50, Math.min(3000, parseInt(benchParam, 10) || 1000));
+        loadDataset(generateBenchmarkDataset(count));
         return;
       }
-      const hit = findNodeAtScreen(ev.clientX, ev.clientY);
-      if (hit) {
-        pointerMode = "node";
-        state.draggedNode = hit;
-        state.pendingDragNode = hit;
-        state.isPointerInteracting = true;
-      } else {
-        pointerMode = "pan";
-        pointerStart = { x: ev.clientX, y: ev.clientY };
-        pointerCamStart = { x: state.cam.x, y: state.cam.y };
-        edgesCanvas.classList.add("panning");
-        state.isPointerInteracting = true;
-      }
-    });
 
-    edgesCanvas.addEventListener("pointermove", ev => {
-      if (activePointers.has(ev.pointerId)) {
-        activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      // ?data= may only name a file on this site: a link must not bring in someone else's data
+      let customDataUrl = params.get("data");
+      let notice = "";
+      if (customDataUrl) {
+        let own = false;
+        try {
+          const u = new URL(customDataUrl, location.href);
+          own = u.protocol === location.protocol && u.origin === location.origin;
+        } catch (_) {}
+        if (!own) {
+          notice = `Adresa <b>${esc(customDataUrl)}</b> vede na jiný web, proto se nenačetla.`;
+          customDataUrl = null;
+        }
       }
-      if (pointerDownAt &&
-          Math.hypot(ev.clientX - pointerDownAt.x, ev.clientY - pointerDownAt.y) > 5) {
-        pointerMoved = true;
+      const isHttp = /^https?:$/i.test(location.protocol);
+      if (!isHttp && !customDataUrl) {
+        loadDemoDataset();
+        if (notice) showLoadError(notice);
+        return;
       }
-      if (pointerMode === "pinch" && activePointers.size >= 2 && pinchStart) {
-        const pts = Array.from(activePointers.values());
+
+      const version = aiState.datasetVersion;
+      if (!customDataUrl) {
+        try {
+          if (await loadVault(version)) {
+            if (notice) showLoadError([notice, loadErrorMsg.innerHTML].join(" "));
+            return;
+          }
+        } catch (err) {
+          notice += ` Pojmy ze složky <b>secondbrain/pojmy</b> se nepodařilo načíst (${esc(err && err.message ? err.message : String(err))}). Zobrazen je soubor <b>data.json</b>.`;
+        }
+        if (version !== aiState.datasetVersion) return;     // something else was opened meanwhile
+      }
+
+      const targetUrl = customDataUrl
+        ? customDataUrl
+        : `${getBaseDirPath()}data.json?_=${Date.now()}`;
+
+      const shownName = customDataUrl || "data.json";
+      try {
+        const res = await fetch(targetUrl, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const text = await res.text();
+        if (version !== aiState.datasetVersion) return;     // something else was opened meanwhile
+        loadJsonText(text, shownName);
+        if (notice) showLoadError(notice);
+      } catch (err) {
+        if (version !== aiState.datasetVersion) return;
+        const why = esc(err && err.message ? err.message : String(err));
+        // The sample hides the banner, so the message has to come after it
+        loadDemoDataset();
+        showLoadError(err instanceof SyntaxError
+          ? `Soubor <b>${esc(shownName)}</b> obsahuje syntaktickou chybu: ${why}. Zobrazena ukázka.`
+          : `Soubor <b>${esc(shownName)}</b> se nepodařilo načíst (${why}). Zobrazena ukázka.`);
+      }
+    }
+
+    /* =====================================================================
+       Responsive Mobile Mode & Visual Viewport (Software Keyboard) Tracking
+       ===================================================================== */
+    function detectMobileMode() {
+      const nextMobile = window.matchMedia("(max-width: 680px), (pointer: coarse)").matches;
+      const changed = nextMobile !== state.isMobile;
+      state.isMobile = nextMobile;
+      document.body.classList.toggle("mobile-mode", nextMobile);
+
+      if (changed && state.searchQuery) {
+        if (nextMobile) {
+          state.searchSlots.clear();
+          searchLabelsContainer.innerHTML = "";
+          state.searchAnimActive = true;
+          renderMobileSearchUI();
+        } else {
+          mobileSearchListInner.innerHTML = "";
+          renderDesktopSearchUI();
+        }
+        requestRender();
+      }
+    }
+
+    function updateVisualViewport() {
+      const vv = window.visualViewport;
+      if (vv) {
+        document.documentElement.style.setProperty("--vv-height", `${Math.round(vv.height)}px`);
+        document.documentElement.style.setProperty("--vv-top", `${Math.round(vv.offsetTop)}px`);
+        const kbOpen = state.isMobile && vv.height < window.innerHeight * 0.72;
+        document.body.classList.toggle("keyboard-open", kbOpen);
+      } else {
+        document.documentElement.style.setProperty("--vv-height", `${window.innerHeight}px`);
+        document.documentElement.style.setProperty("--vv-top", "0px");
+        document.body.classList.remove("keyboard-open");
+      }
+    }
+
+    /* =====================================================================
+       Main Animation, Physics & Smooth Search-Oval Loop
+       ===================================================================== */
+    function requestRender() {
+      state.needsRender = true;
+      if (!state.rafId) {
+        state.rafId = requestAnimationFrame(mainLoop);
+      }
+    }
+
+    function mainLoop(now) {
+      const rawDt = state.lastLoopTime ? (now - state.lastLoopTime) / 16.6667 : 1;
+      state.lastLoopTime = now;
+      const dt = Math.max(0.45, Math.min(1.65, rawDt));
+
+      let didUpdate = false;
+      let needsContinue = false;
+
+      // 1. Live Physics Simulation (smooth dt-normalized step + clean equilibrium settle)
+      if (state.simAlpha > 0.01 || state.draggedNode || now < state.simHoldUntil) {
+        if (state.draggedNode) {
+          state.simAlpha = Math.max(state.simAlpha, 0.36);
+          state.simCalmFrames = 0;
+        } else {
+          state.simAlpha += (state.simAlphaTarget - state.simAlpha) * (1 - Math.pow(0.955, dt));
+        }
+
+        const maxDisp = stepPhysics(Math.max(0.08, state.simAlpha), dt, 2, 0.65);
+        didUpdate = true;
+
+        if (!state.draggedNode && now >= state.simHoldUntil) {
+          if (maxDisp < 0.035) {
+            state.simCalmFrames++;
+            if (state.simCalmFrames >= 10 || state.simAlpha < 0.012) {
+              for (let i = 0; i < nodes.length; i++) {
+                nodes[i].vx = 0;
+                nodes[i].vy = 0;
+              }
+              state.simAlpha = 0;
+              state.simCalmFrames = 0;
+            } else {
+              needsContinue = true;
+            }
+          } else {
+            state.simCalmFrames = 0;
+            needsContinue = true;
+          }
+        } else {
+          needsContinue = true;
+        }
+      }
+
+      // 2. Smooth Camera Interpolation
+      if (state.cameraAnimActive && state.camTarget) {
+        const k = 1 - Math.pow(0.82, dt);
+        const dx = state.camTarget.x - state.cam.x;
+        const dy = state.camTarget.y - state.cam.y;
+        const ds = state.camTarget.scale - state.cam.scale;
+        state.cam.x += dx * k;
+        state.cam.y += dy * k;
+        state.cam.scale += ds * k;
+        didUpdate = true;
+        // Pulled-out search dots hold their place on screen while the camera moves
+        if (state.searchQuery && !state.isMobile) state.searchAnimActive = true;
+
+        if (Math.hypot(dx, dy) < 0.4 && Math.abs(ds) < 0.0008) {
+          state.cam.x = state.camTarget.x;
+          state.cam.y = state.camTarget.y;
+          state.cam.scale = state.camTarget.scale;
+          state.camTarget = null;
+          state.cameraAnimActive = false;
+        } else {
+          needsContinue = true;
+        }
+      }
+
+      // 3. Smooth Damped-Spring Search Oval Animation (Pull Out & Glide Home)
+      if (state.searchAnimActive) {
+        let anyMoving = false;
+        const isDesktopSearch = Boolean(state.searchQuery) && !state.isMobile && !state.openCardId;
+        const kSpring = 0.24 * dt;
+        const kDamp = Math.pow(0.66, dt);
+        const kPullT = 1 - Math.pow(0.80, dt);
+        const epsPos = 0.3 / Math.max(0.2, state.cam.scale);
+        const epsVel = 0.18 / Math.max(0.2, state.cam.scale);
+
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          const slot = isDesktopSearch ? state.searchSlots.get(n.id) : null;
+          if (!n._pullActive && !slot) continue;
+
+          if (slot) {
+            const targetW = screenToWorld(slot.sx, slot.sy);
+            const dx = targetW.x - n.dispX;
+            const dy = targetW.y - n.dispY;
+            n.dispVx = (n.dispVx + dx * kSpring) * kDamp;
+            n.dispVy = (n.dispVy + dy * kSpring) * kDamp;
+            n.dispX += n.dispVx * dt;
+            n.dispY += n.dispVy * dt;
+            n._pullT += (1 - n._pullT) * kPullT;
+
+            if (
+              Math.hypot(dx, dy) > epsPos ||
+              Math.hypot(n.dispVx, n.dispVy) > epsVel ||
+              Math.abs(1 - n._pullT) > 0.01
+            ) {
+              anyMoving = true;
+            } else {
+              n.dispX = targetW.x;
+              n.dispY = targetW.y;
+              n.dispVx = 0;
+              n.dispVy = 0;
+              n._pullT = 1;
+            }
+          } else {
+            const dx = n.x - n.dispX;
+            const dy = n.y - n.dispY;
+            n.dispVx = (n.dispVx + dx * kSpring) * kDamp;
+            n.dispVy = (n.dispVy + dy * kSpring) * kDamp;
+            n.dispX += n.dispVx * dt;
+            n.dispY += n.dispVy * dt;
+            n._pullT += (0 - n._pullT) * kPullT;
+
+            if (
+              Math.hypot(dx, dy) > epsPos ||
+              Math.hypot(n.dispVx, n.dispVy) > epsVel ||
+              n._pullT > 0.015
+            ) {
+              anyMoving = true;
+            } else {
+              n.dispX = n.x;
+              n.dispY = n.y;
+              n.dispVx = 0;
+              n.dispVy = 0;
+              n._pullT = 0;
+              n._pullActive = false;
+            }
+          }
+        }
+
+        state.searchAnimActive = anyMoving;
+        didUpdate = true;
+        if (anyMoving) needsContinue = true;
+      }
+
+      if (didUpdate || state.needsRender) {
+        state.needsRender = false;
+        renderGraph();
+      }
+
+      if (needsContinue || state.needsRender || state.simAlpha > 0.01 || state.cameraAnimActive || state.searchAnimActive || state.draggedNode) {
+        state.rafId = requestAnimationFrame(mainLoop);
+      } else {
+        state.rafId = null;
+        state.lastLoopTime = 0;
+      }
+    }
+
+    /* =====================================================================
+       Pointer, Touch, Keyboard, Search & Drag-Drop Event Bindings
+       ===================================================================== */
+    function wakePhysics(alpha = 0.42, holdMs = 850) {
+      state.simAlpha = Math.max(state.simAlpha, alpha);
+      state.simHoldUntil = Math.max(state.simHoldUntil, performance.now() + holdMs);
+      state.simCalmFrames = 0;
+      requestRender();
+    }
+
+    function bindEvents() {
+      // --- Mouse, pen and touch on the map (one finger or button: tap, drag, pan; two fingers: pinch-zoom) ---
+      const activePointers = new Map();
+      let pointerMode = null; // null | "node" | "pan" | "pinch"
+      let pressedNode = null;
+      let pointerMoved = false;
+      let downX = 0;
+      let downY = 0;
+      let lastX = 0;
+      let lastY = 0;
+      let pinchStart = null;
+      let lastPointerType = "mouse";
+      let lastTapTime = 0;
+
+      const mapIsCovered = () => Boolean(state.openCardId || state.folderModalOpen);
+      const isDesktopSearching = () => Boolean(state.searchQuery) && !state.isMobile;
+      const pinchGeometry = () => {
+        const [a, b] = Array.from(activePointers.values());
         const rect = edgesCanvas.getBoundingClientRect();
-        const cx = (pts[0].x + pts[1].x) * 0.5 - rect.left;
-        const cy = (pts[0].y + pts[1].y) * 0.5 - rect.top;
-        const distance = Math.max(1, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
-        const scale = Math.max(0.12, Math.min(4, pinchStart.scale * (distance / pinchStart.distance)));
-        state.cam.scale = scale;
-        state.cam.x = pinchStart.anchor.x - (cx - viewW * 0.5) / scale;
-        state.cam.y = pinchStart.anchor.y - (cy - viewH * 0.5) / scale;
+        return {
+          distance: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
+          cx: (a.x + b.x) * 0.5 - rect.left,
+          cy: (a.y + b.y) * 0.5 - rect.top
+        };
+      };
+
+      edgesCanvas.addEventListener("pointerdown", ev => {
+        if (ev.button !== 0 || mapIsCovered()) return;
+        edgesCanvas.setPointerCapture(ev.pointerId);
+        activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        lastPointerType = ev.pointerType;
         state.camTarget = null;
         state.cameraAnimActive = false;
-        requestRender();
-        return;
-      }
-      if (state.searchQuery) {
-        state.hoveredNode = null;
-        edgesCanvas.classList.remove("pointer");
-        hoverLabel.classList.remove("visible");
-        state.lastHoverLabelId = null;
-        return;
-      }
-      if (pointerMode === "node" && state.draggedNode) {
-        const rect = edgesCanvas.getBoundingClientRect();
-        const world = screenToWorld(ev.clientX - rect.left, ev.clientY - rect.top);
-        state.draggedNode.x = world.x;
-        state.draggedNode.y = world.y;
-        state.draggedNode.dispX = world.x;
-        state.draggedNode.dispY = world.y;
-        state.draggedNode.vx = 0;
-        state.draggedNode.vy = 0;
-        requestRender();
-        return;
-      }
-      if (pointerMode === "pan" && pointerStart) {
-        state.cam.x = pointerCamStart.x - (ev.clientX - pointerStart.x) / state.cam.scale;
-        state.cam.y = pointerCamStart.y - (ev.clientY - pointerStart.y) / state.cam.scale;
-        requestRender();
-        return;
-      }
-      const hover = findNodeAtScreen(ev.clientX, ev.clientY);
-      edgesCanvas.classList.toggle("pointer", Boolean(hover));
-      if (hover !== state.hoveredNode) {
-        state.hoveredNode = hover;
-        if (hover) {
-          hoverLabel.style.setProperty("--lbl-color", hover.color || "#6c7078");
-          hoverLabel.innerHTML = `<span class="lbl-dot${hover.isFrontier ? " is-frontier" : ""}"></span><span class="lbl-text">${esc(hover.title)}</span>`;
-          hoverLabel.classList.add("visible");
-          const p = worldToScreen(hover.x, hover.y);
-          hoverLabel.style.transform = `translate(${p.x + 10}px, ${p.y - 28}px)`;
-        } else {
-          hoverLabel.classList.remove("visible");
-          state.lastHoverLabelId = null;
+        state.isPointerInteracting = true;
+
+        if (activePointers.size >= 2) {
+          const g = pinchGeometry();
+          pinchStart = { distance: g.distance, scale: state.cam.scale, anchor: screenToWorld(g.cx, g.cy) };
+          pointerMode = "pinch";
+          pointerMoved = true;
+          pressedNode = null;
+          state.pendingDragNode = null;
+          state.draggedNode = null;
+          return;
         }
-      }
-    });
 
-    function endPointerInteraction(ev) {
-      if (ev && edgesCanvas.hasPointerCapture?.(ev.pointerId)) edgesCanvas.releasePointerCapture(ev.pointerId);
-      if (ev) activePointers.delete(ev.pointerId);
-      if (activePointers.size < 2) pinchStart = null;
-      state.draggedNode = null;
-      state.pendingDragNode = null;
-      state.isPointerInteracting = false;
-      pointerMode = null;
-      pointerStart = null;
-      pointerCamStart = null;
-      pointerDownAt = null;
-      edgesCanvas.classList.remove("panning");
+        downX = lastX = ev.clientX;
+        downY = lastY = ev.clientY;
+        pointerMoved = false;
+        pressedNode = findNodeAtScreen(ev.clientX, ev.clientY, ev.pointerType === "touch" ? 8 : 0);
+        if (pressedNode) {
+          pointerMode = "node";
+          state.pendingDragNode = pressedNode;
+        } else {
+          pointerMode = "pan";
+          edgesCanvas.classList.add("panning");
+        }
+      });
+
+      edgesCanvas.addEventListener("pointermove", ev => {
+        if (mapIsCovered()) return;
+        if (activePointers.has(ev.pointerId)) {
+          activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        }
+        const isTouch = ev.pointerType === "touch";
+        const fromDown = Math.hypot(ev.clientX - downX, ev.clientY - downY);
+
+        if (pointerMode === "pinch") {
+          if (activePointers.size < 2 || !pinchStart) return;
+          const g = pinchGeometry();
+          const nextScale = Math.max(0.12, Math.min(4, pinchStart.scale * (g.distance / pinchStart.distance)));
+          state.cam.scale = nextScale;
+          state.cam.x = pinchStart.anchor.x - (g.cx - viewW * 0.5) / nextScale;
+          state.cam.y = pinchStart.anchor.y - (g.cy - viewH * 0.5) / nextScale;
+          clampCameraOverscroll();
+          if (isDesktopSearching()) state.searchAnimActive = true;
+          requestRender();
+          return;
+        }
+
+        if (pointerMode === "node") {
+          if (!state.draggedNode && fromDown > (isTouch ? 8 : 5)) {
+            pointerMoved = true;
+            // A dot pulled out by the search is only clicked, never dragged
+            if (!isDesktopSearching() && state.pendingDragNode) {
+              state.draggedNode = state.pendingDragNode;
+              state.pendingDragNode = null;
+              wakePhysics(0.45, 900);
+            }
+          }
+          const n = state.draggedNode;
+          if (n) {
+            const rect = edgesCanvas.getBoundingClientRect();
+            const w = screenToWorld(ev.clientX - rect.left, ev.clientY - rect.top);
+            if (n.isFrontier) {
+              const ang = Math.atan2(w.y - coreCy, w.x - coreCx);
+              n.x = coreCx + Math.cos(ang) * coreRadius;
+              n.y = coreCy + Math.sin(ang) * coreRadius;
+            } else {
+              n.x = w.x;
+              n.y = w.y;
+            }
+            n.dispX = n.x;
+            n.dispY = n.y;
+            n.vx = 0;
+            n.vy = 0;
+            wakePhysics(0.36, 750);
+          }
+          return;
+        }
+
+        if (pointerMode === "pan") {
+          if (fromDown > (isTouch ? 6 : 4)) pointerMoved = true;
+          state.cam.x -= (ev.clientX - lastX) / state.cam.scale;
+          state.cam.y -= (ev.clientY - lastY) / state.cam.scale;
+          lastX = ev.clientX;
+          lastY = ev.clientY;
+          clampCameraOverscroll();
+          if (isDesktopSearching()) state.searchAnimActive = true;
+          requestRender();
+          return;
+        }
+
+        // Hover (no button held)
+        if (isTouch) return;
+        const hit = findNodeAtScreen(ev.clientX, ev.clientY, 0);
+        if (isDesktopSearching()) {
+          const nextHoverId = (hit && state.searchSlots.has(hit.id)) ? hit.id : null;
+          if (state.searchHoveredId !== nextHoverId) {
+            state.searchHoveredId = nextHoverId;
+            requestRender();
+          }
+          edgesCanvas.classList.toggle("pointer", Boolean(nextHoverId));
+        } else {
+          if (state.hoveredNode !== hit) {
+            state.hoveredNode = hit;
+            requestRender();
+          }
+          edgesCanvas.classList.toggle("pointer", Boolean(hit));
+        }
+      });
+
+      edgesCanvas.addEventListener("pointerleave", () => {
+        if (!state.hoveredNode && !state.searchHoveredId) return;
+        state.hoveredNode = null;
+        state.searchHoveredId = null;
+        requestRender();
+      });
+
+      const endPointer = ev => {
+        if (!activePointers.delete(ev.pointerId)) return;
+        if (edgesCanvas.hasPointerCapture(ev.pointerId)) edgesCanvas.releasePointerCapture(ev.pointerId);
+        if (state.draggedNode) {
+          state.draggedNode = null;
+          wakePhysics(0.32, 950);
+        }
+        if (pointerMode === "pan" || pointerMode === "pinch") ensureCameraInBounds(true);
+        state.pendingDragNode = null;
+        pointerMode = null;
+        pinchStart = null;
+        edgesCanvas.classList.remove("panning");
+        state.isPointerInteracting = activePointers.size > 0;
+      };
+      edgesCanvas.addEventListener("pointerup", endPointer);
+      edgesCanvas.addEventListener("pointercancel", endPointer);
+      edgesCanvas.addEventListener("lostpointercapture", endPointer);
+
+      edgesCanvas.addEventListener("click", () => {
+        const node = pressedNode;
+        pressedNode = null;
+        if (pointerMoved || mapIsCovered()) return;
+        if (node) {
+          openConceptCard(node.id);
+        } else if (isDesktopSearching()) {
+          clearSearch();
+        } else if (lastPointerType === "touch") {
+          const now = performance.now();
+          if (now - lastTapTime < 300) {
+            fitCameraToGraph(true);
+            lastTapTime = 0;
+          } else {
+            lastTapTime = now;
+          }
+        }
+      });
+
+      edgesCanvas.addEventListener("dblclick", ev => {
+        if (mapIsCovered() || state.searchQuery) return;
+        if (!findNodeAtScreen(ev.clientX, ev.clientY, 0)) fitCameraToGraph(true);
+      });
+
+      // Smooth cursor-centered wheel zoom
+      edgesCanvas.addEventListener("wheel", ev => {
+        ev.preventDefault();
+        if (mapIsCovered()) return;
+        state.camTarget = null;
+        state.cameraAnimActive = false;
+
+        const rect = edgesCanvas.getBoundingClientRect();
+        const sx = ev.clientX - rect.left;
+        const sy = ev.clientY - rect.top;
+        const before = screenToWorld(sx, sy);
+        state.cam.scale = Math.max(0.12, Math.min(4, state.cam.scale * Math.exp(-ev.deltaY * 0.0012)));
+        const after = screenToWorld(sx, sy);
+        state.cam.x += before.x - after.x;
+        state.cam.y += before.y - after.y;
+        clampCameraOverscroll();
+        if (isDesktopSearching()) state.searchAnimActive = true;
+        requestRender();
+      }, { passive: false });
+
+      // --- Desktop Type-to-Search & Keyboard Shortcuts ---
+      window.addEventListener("keydown", ev => {
+        // Ctrl+O / Cmd+O opens external JSON / folder modal
+        if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "o") {
+          ev.preventDefault();
+          if (state.folderModalOpen) closeFolderModal();
+          else openFolderModal();
+          return;
+        }
+
+        if (ev.key === "Escape") {
+          if (state.folderModalOpen) {
+            closeFolderModal();
+            return;
+          }
+          if (state.openCardId) {
+            closeConceptCard();
+            return;
+          }
+          if (state.searchQuery) {
+            clearSearch();
+            return;
+          }
+          return;
+        }
+
+        // Ignore typing shortcuts while inside input elements or open dialogs
+        const tag = document.activeElement ? document.activeElement.tagName : "";
+        if (tag === "INPUT" || tag === "TEXTAREA" || state.folderModalOpen || state.openCardId || state.isMobile) {
+          return;
+        }
+
+        if (state.searchQuery) {
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            const pick = state.searchMatches[state.searchSelectedIdx];
+            if (pick) openConceptCard(pick.id);
+            return;
+          }
+          if (ev.key === "ArrowRight" || ev.key === "ArrowDown" || ev.key === "Tab") {
+            ev.preventDefault();
+            if (state.searchMatches.length > 0) {
+              state.searchSelectedIdx = (state.searchSelectedIdx + 1) % state.searchMatches.length;
+              positionDesktopSearchLabels();
+              requestRender();
+            }
+            return;
+          }
+          if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+            ev.preventDefault();
+            if (state.searchMatches.length > 0) {
+              state.searchSelectedIdx = (state.searchSelectedIdx - 1 + state.searchMatches.length) % state.searchMatches.length;
+              positionDesktopSearchLabels();
+              requestRender();
+            }
+            return;
+          }
+          if (ev.key === "Backspace") {
+            ev.preventDefault();
+            if (ev.ctrlKey || ev.metaKey) clearSearch();
+            else setSearchQuery(state.searchQuery.slice(0, -1));
+            return;
+          }
+        }
+
+        // Ambient type-to-search: start searching immediately on any printable character
+        // (AltGr, needed for some characters on a Czech keyboard, reports itself as Ctrl+Alt)
+        const isShortcut = (ev.ctrlKey || ev.metaKey || ev.altKey) && !ev.getModifierState("AltGraph");
+        if (!isShortcut && ev.key.length === 1) {
+          if (ev.key === " " && !state.searchQuery) return;
+          ev.preventDefault();
+          setSearchQuery(state.searchQuery + ev.key);
+        }
+      });
+
+      // --- Mobile Bottom Search Dock Events ---
+      mobileSearchInput.addEventListener("input", () => {
+        setSearchQuery(mobileSearchInput.value);
+      });
+      mobileSearchInput.addEventListener("keydown", ev => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          if (state.searchMatches.length > 0) {
+            mobileSearchInput.blur();
+            openConceptCard(state.searchMatches[0].id);
+          }
+        } else if (ev.key === "Escape") {
+          clearSearch();
+        }
+      });
+      btnMobileClearSearch.addEventListener("click", () => {
+        setSearchQuery("");
+        mobileSearchInput.focus();
+      });
+      btnMobileDismissSearch.addEventListener("click", () => clearSearch());
+      mobileSearchBackdrop.addEventListener("click", () => clearSearch());
+
+      // --- Concept Card Backdrop ---
+      cardBackdrop.addEventListener("click", () => {
+        if (performance.now() - state.cardOpenedAt < 180) return;
+        closeConceptCard();
+      });
+
+      // --- Diagnostic Banner & Temporary AI Status Badge ---
+      btnRetryAutoload.addEventListener("click", () => {
+        hideLoadError();
+        tryAutoloadDataJson();
+      });
+      btnDismissError.addEventListener("click", () => hideLoadError());
+
+      aiStatusBadge.addEventListener("click", () => {
+        if (aiState.status === "error") {
+          aiState.dismissed = false;
+          aiState.extractorPromise = null;
+          startAiPipeline();
+        } else if (aiState.status === "ready") {
+          aiState.dismissed = true;
+          updateAiBadge();
+        }
+      });
+
+      // --- Folder / JSON Modal & File Pickers ---
+      folderModalBackdrop.addEventListener("click", () => closeFolderModal());
+      btnCloseFolderModal.addEventListener("click", () => closeFolderModal());
+
+      btnPickJson.addEventListener("click", () => {
+        jsonFileInput.value = "";
+        jsonFileInput.click();
+      });
+      jsonFileInput.addEventListener("change", () => {
+        if (jsonFileInput.files && jsonFileInput.files.length > 0) {
+          handleFileList(jsonFileInput.files, "JSON");
+        }
+      });
+
+      btnPickFolder.addEventListener("click", async () => {
+        if (typeof window.showDirectoryPicker === "function") {
+          try {
+            const handle = await window.showDirectoryPicker();
+            await loadFromDirectoryHandle(handle);
+            return;
+          } catch (err) {
+            if (err && err.name === "AbortError") return;
+          }
+        }
+        folderFallbackInput.value = "";
+        folderFallbackInput.click();
+      });
+      folderFallbackInput.addEventListener("change", () => {
+        if (folderFallbackInput.files && folderFallbackInput.files.length > 0) {
+          handleFileList(folderFallbackInput.files, "Vybraná složka");
+        }
+      });
+
+      btnReloadFolder.addEventListener("click", async () => {
+        if (state.dirHandle) {
+          await loadFromDirectoryHandle(state.dirHandle);
+        }
+      });
+
+      btnBenchmark1000.addEventListener("click", () => {
+        hideLoadError();
+        loadDataset(generateBenchmarkDataset(1000));
+        closeFolderModal();
+      });
+
+      btnResetDemo.addEventListener("click", () => {
+        loadDemoDataset();
+        closeFolderModal();
+      });
+
+      // --- Drag & Drop JSON / Folder directly onto the Canvas ---
+      let dragCounter = 0;
+      window.addEventListener("dragenter", ev => {
+        ev.preventDefault();
+        dragCounter++;
+        dropOverlay.classList.add("visible");
+      });
+      window.addEventListener("dragover", ev => {
+        ev.preventDefault();
+      });
+      window.addEventListener("dragleave", ev => {
+        ev.preventDefault();
+        dragCounter = Math.max(0, dragCounter - 1);
+        if (dragCounter === 0) dropOverlay.classList.remove("visible");
+      });
+      window.addEventListener("drop", async ev => {
+        ev.preventDefault();
+        dragCounter = 0;
+        dropOverlay.classList.remove("visible");
+        if (!ev.dataTransfer) return;
+
+        // Everything is taken out before the first await: the browser empties dataTransfer after it
+        const files = Array.from(ev.dataTransfer.files || []);
+        const handles = await Promise.all(
+          Array.from(ev.dataTransfer.items || [])
+            .filter(item => item.kind === "file" && typeof item.getAsFileSystemHandle === "function")
+            .map(item => item.getAsFileSystemHandle().catch(() => null))
+        );
+        const folder = handles.find(h => h && h.kind === "directory");
+        if (folder) await loadFromDirectoryHandle(folder);
+        else await handleFileList(files, "Přetažený soubor");
+      });
+
+      // --- Window & Visual Viewport Resize ---
+      window.addEventListener("resize", () => {
+        detectMobileMode();
+        updateVisualViewport();
+        resizeCanvases();
+        if (state.searchQuery && !state.isMobile) {
+          computeDesktopSearchSlots();
+          positionDesktopSearchLabels();
+        }
+      });
+
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", updateVisualViewport);
+        window.visualViewport.addEventListener("scroll", updateVisualViewport);
+      }
     }
-    edgesCanvas.addEventListener("pointerup", endPointerInteraction);
-    edgesCanvas.addEventListener("pointercancel", endPointerInteraction);
 
-    edgesCanvas.addEventListener("wheel", ev => {
-      ev.preventDefault();
-      const rect = edgesCanvas.getBoundingClientRect();
-      const sx = ev.clientX - rect.left;
-      const sy = ev.clientY - rect.top;
-      const before = screenToWorld(sx, sy);
-      const factor = Math.exp(-ev.deltaY * 0.0012);
-      state.cam.scale = Math.max(0.12, Math.min(4, state.cam.scale * factor));
-      const after = screenToWorld(sx, sy);
-      state.cam.x += before.x - after.x;
-      state.cam.y += before.y - after.y;
-      state.camTarget = null;
-      state.cameraAnimActive = false;
-      requestRender();
-    }, { passive: false });
+    /* =====================================================================
+       Application Boot
+       ===================================================================== */
+    function init() {
+      detectMobileMode();
+      updateVisualViewport();
+      resizeCanvases();
+      bindEvents();
+      updateAiBadge();
+      tryAutoloadEmbeddings();
+      tryAutoloadDataJson();
+    }
 
-    mobileSearchInput.addEventListener("input", ev => setSearchQuery(ev.target.value));
-    mobileSearchInput.addEventListener("keydown", ev => {
-      if (ev.key === "Enter" && state.searchMatches.length > 0) {
-        ev.preventDefault();
-        openConceptCard(state.searchMatches[state.searchSelectedIdx].id);
-      }
-      if (ev.key === "Escape") clearSearch();
-    });
-    btnMobileClearSearch.addEventListener("click", () => clearSearch());
-    btnMobileDismissSearch.addEventListener("click", () => clearSearch());
-
-    document.addEventListener("keydown", ev => {
-      if (ev.key === "Escape") {
-        if (state.openCardId) closeConceptCard();
-        else if (state.searchQuery) clearSearch();
-        return;
-      }
-      if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.target !== document.body) return;
-      if (/^[a-zA-Zá-žÁ-Ž0-9]$/.test(ev.key)) {
-        ev.preventDefault();
-        setSearchQuery(state.searchQuery + ev.key);
-      } else if (ev.key === "Backspace" && state.searchQuery) {
-        ev.preventDefault();
-        setSearchQuery(state.searchQuery.slice(0, -1));
-      } else if (ev.key === "ArrowDown" && state.searchMatches.length > 0) {
-        ev.preventDefault();
-        state.searchSelectedIdx = (state.searchSelectedIdx + 1) % state.searchMatches.length;
-        requestRender();
-      } else if (ev.key === "ArrowUp" && state.searchMatches.length > 0) {
-        ev.preventDefault();
-        state.searchSelectedIdx = (state.searchSelectedIdx - 1 + state.searchMatches.length) % state.searchMatches.length;
-        requestRender();
-      } else if (ev.key === "Enter" && state.searchMatches.length > 0) {
-        ev.preventDefault();
-        openConceptCard(state.searchMatches[state.searchSelectedIdx].id);
-      }
-    });
-    window.addEventListener("resize", resizeCanvases);
-    btnDismissError.addEventListener("click", () => loadErrorBanner.classList.remove("visible"));
-    btnRetryAutoload.addEventListener("click", autoloadDataset);
-
-    window.addEventListener("DOMContentLoaded", autoloadDataset, { once: true });
-    if (document.readyState !== "loading") autoloadDataset();
+    init();
   </script>
   </body>
   </html>
