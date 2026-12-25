@@ -4,9 +4,10 @@ Lives in Vault/secondbrain/scripts/ next to config.json (the list of source fold
 
     python secondbrain/scripts/brain.py scan [--limit N]   what is new or changed; N at once (5), 0 = all
     python secondbrain/scripts/brain.py done ID ...        marks notes from the last scan as processed
+    python secondbrain/scripts/brain.py find WORD ...      concepts with any of the words, beginnings are enough
     python secondbrain/scripts/brain.py index              writes pojmy.tsv and manifest.json
     python secondbrain/scripts/brain.py check              reports broken concepts, repairs nothing
-    python secondbrain/scripts/brain.py finish             index + check + commit in the public folder, no push
+    python secondbrain/scripts/brain.py finish [ID ...]    done + index + check + commit in the public folder, no push
 
 --json prints one short line with "prikaz", "kod" and these (empty lists are left out):
     scan    "pocty": {"presunuta", "smazana", "zmenena", "nova", "beze_zmeny", "vynechano"}, then for the first
@@ -14,9 +15,10 @@ Lives in Vault/secondbrain/scripts/ next to config.json (the list of source fold
             "ceka": {"zapisku", "znaku"} for what did not fit under the limit, "necitelne": [path],
             "kresby": [path] of the Excalidraw drawings left out (the first 10, then "a další: N")
     done    "oznaceno": number, "nezname": [id]
+    find    "nalezeno": number, "pojmy": ["ATP.md: definition"] (the first 30, those with the word in the name first)
     index   "pojmu": number
     check   "pojmu", "nalezu", "nalezy": [{"kde": "ATP.md:9", "text"}] (the first 20)
-    finish  like check, and "web": {"ulozeno": true} or {"ulozeno": false, "duvod"}; "upozorneni": ["ATP.md: ubylo
+    finish  like done (with IDs) and check, and "web": {"ulozeno": true} or {"ulozeno": false, "duvod"}; "upozorneni": ["ATP.md: ubylo
             5 řádků", "ADP.md: zmizel z vaultu"]; a person should look at them, it is nothing to repair
 Exit code ("kod"): 0 fine, 1 finished but something needs attention, 2 stopped, the reason is in "chyba".
 
@@ -421,6 +423,21 @@ def index(vault):
     return 0, {"pojmu": len(concepts)}, [f"Přehled pojmů: {len(concepts)}"]
 
 
+def find(vault, words):
+    """Antigravity CLI has no search of its own; accents and case do not matter."""
+    def bare(text):
+        return "".join(c for c in unicodedata.normalize("NFD", text.casefold()) if not unicodedata.combining(c)).strip()
+
+    words, hits = [bare(word) for word in words if bare(word)], []
+    for c in load_concepts(vault):
+        places = " ".join((c.stem, c.name, *c.aliases)), c.definition
+        found = [i for i, place in enumerate(places) for word in words if word in bare(place)]
+        if found:
+            hits.append((found[0], -len(found), f"{c.file}: {one_line(c.definition)[:150]}"))
+    lines = [line for _, _, line in sorted(hits)[:30]]
+    return 0, {"nalezeno": len(hits), "pojmy": lines}, [f"Nalezeno: {len(hits)}", *lines]
+
+
 def check(vault):
     concepts, found, names = load_concepts(vault), [], {}
     targets = {fold(c.stem) for c in concepts}
@@ -604,8 +621,9 @@ def publish(vault):
         "Web: uloženo, zatím jen v tomto počítači"] + [f"Upozornění, zkontroluj: {text}" for text in first_ten(notices)]
 
 
-def finish(vault):
-    steps = [index(vault), check(vault), publish(vault)]
+def finish(vault, idents):
+    steps = [done(vault, idents)] if idents else []
+    steps += [index(vault), check(vault), publish(vault)]
     return max(s[0] for s in steps), {k: v for s in steps for k, v in s[1].items()}, [t for s in steps for t in s[2]]
 
 
@@ -615,15 +633,18 @@ def main():
     parser = argparse.ArgumentParser(prog="brain.py", description="Second brain: počítání a kontroly bez AI.")
     commands = parser.add_subparsers(dest="command", required=True)
     for name, run, text in (("scan", scan, "vypíše nové a změněné zápisky"), ("done", done, "označí je jako zpracované"),
-                            ("index", index, "obnoví přehled pojmů"), ("check", check, "najde rozbité pojmy"),
-                            ("finish", finish, "index + check + uložení do veřejné složky")):
+                            ("find", find, "najde pojmy podle slov"), ("index", index, "obnoví přehled pojmů"),
+                            ("check", check, "najde rozbité pojmy"),
+                            ("finish", finish, "done + index + check + uložení do veřejné složky")):
         command = commands.add_parser(name, help=text)
         command.set_defaults(run=run, given=None)
         command.add_argument("--json", action="store_true", help="krátký výstup pro AI")
         if run is scan:
             command.add_argument("--limit", dest="given", type=int, default=5, help="kolik jich teď vypsat, 0 = všechny")
-        if run is done:
-            command.add_argument("given", nargs="+", metavar="ID", help="id ze scanu")
+        if run in (done, finish):
+            command.add_argument("given", nargs="+" if run is done else "*", metavar="ID", help="id ze scanu")
+        if run is find:
+            command.add_argument("given", nargs="+", metavar="SLOVO", help="stačí začátek slova")
     args = parser.parse_args()
     try:
         vault = find_vault(__file__)

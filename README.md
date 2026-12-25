@@ -41,8 +41,10 @@ Zápisky píšeš v Obsidianu jako dosud. AI z nich vytáhne pojmy, skript je ul
 ## Každý den
 
 1. Dopiš zápisek.
-2. Otevři PowerShell ve složce vaultu, napiš `agy` a v něm `/ingest`. Vezme nejvýš pět zápisků. Když napíše, že něco zbývá, spusť ho znovu.
+2. Otevři PowerShell ve složce vaultu, napiš `agy` a v něm `/ingest`. Vezme nejvýš pět zápisků. Když napíše, že něco zbývá, spusť ho znovu. Nové pojmy si projdi, AI občas něco vynechá. Když dlouho stojí, Google zrovna nemá volnou kapacitu, počkej.
 3. Otevři GitHub Desktop, podívej se, co odchází, a dej **Push origin**. GitHub web nejdřív vyzkouší a změní ho během pár minut. Když je rozbitý, nechá starý a u repozitáře v záložce **Actions** svítí červená.
+
+Limit šetří menší model: v agy napiš `/model` a vyber nějaký s **Low**. Na zkoušce stačil, tři nebo čtyři zápisky vzaly 2 až 4 % týdenního limitu (na jiném účtu to může být jinak).
 
 | Příkaz | Co udělá |
 |---|---|

@@ -651,6 +651,27 @@ class Everyday(Case):
         self.assertEqual(len(lines), 3)
         self.assertEqual(json.loads((self.index / "manifest.json").read_bytes()), ["ATP.md", "Žula.md"])
 
+    def test_finish_marks_notes_too(self):
+        ident = self.scan()["nova"][0]["id"]
+        self.concept("ATP")
+        data = self.brain("finish", ident)
+        self.assertEqual((data["oznaceno"], data["pojmu"], data["nalezu"]), (1, 1, 0))
+        self.assertScan()
+        self.assertEqual(self.brain("finish", "neznam", code=1)["nezname"], ["neznam"])
+
+    def test_find(self):
+        self.concept("ATP", "hlavní přenašeč energie v buňce", aliases="adenosintrifosfát")
+        self.concept("Buňka", "základní jednotka")
+        self.concept("Žlázy", "vylučují látky")
+        self.assertEqual(self.brain("find", "BUN", "zlaz")["pojmy"],
+                         ["Buňka.md: základní jednotka", "Žlázy.md: vylučují látky", "ATP.md: hlavní přenašeč energie v buňce"])
+        self.assertEqual(self.brain("find", "adenosin")["nalezeno"], 1)
+        self.assertEqual(self.brain("find", "husit", "")["nalezeno"], 0)
+        for i in range(40):
+            self.concept(f"Buňka {i}")
+        data = self.brain("find", "buňk")
+        self.assertEqual((data["nalezeno"], len(data["pojmy"])), (41, 30))
+
     def test_check(self):
         self.note("C# základy.md", "x")
         self.concept("ATP", "- [[ADP|adp]] — důvod\n[[Škola/C# základy#Úvod]] [[#Nadpis]] `[[kód]]`\n"
