@@ -1,6 +1,6 @@
 # Formát pojmu
 
-Jeden pojem = jeden soubor `secondbrain/pojmy/Název.md`. Název je 1. pád jednotného čísla, bez znaků `# ^ [ ] | / \ : * ? " < >`.
+Jeden pojem = jeden soubor `secondbrain/pojmy/Název.md`. Název je 1. pád jednotného čísla, bez znaků `# ^ [ ] | / \ : * ? " < >`. Když má stejný název kresba z `![[…]]`, přidej předmět: `Buňka (biologie)`, a krátký název dej do `aliases`.
 
 `````markdown
 ---

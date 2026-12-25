@@ -12,11 +12,12 @@ description: Přečte nové a změněné školní zápisky a udělá z nich pojm
 6. `presunuta`: v uvedených pojmech přepiš cestu `puvodni` na `cesta`. `smazana`: pojmy nech, jen to napiš do souhrnu.
 7. Spusť jeden příkaz, s `id` jen těch položek, které máš celé hotové:
    `python secondbrain/scripts/brain.py finish ID ID --json`
-8. Když `finish` vypíše `chybi`, ještě nejsi hotový: tohle v pojmech není. Jen nadpis = chybí celá část pod ním. Látku (i rok z osy, číslo z grafu) teď dopiš do pojmu i se zdrojem, i když je starší. Vynech jen pokyny.
-9. Oprav i nálezy v pojmech z tohoto běhu a jednou zopakuj `finish` bez `id`. Dál už jen hlas. `upozorneni` (pojem zmizel, ubyly mu řádky, chybí obrázek) nikdy neopravuj ani neobnovuj, jen ho v souhrnu řekni člověku. Stejně tak `duvod`, proč se mapa neuložila.
-10. Skonči třemi řádky:
+8. Když `finish` vypíše `chybi`, ještě nejsi hotový. Jen nadpis = chybí celá část pod ním. Látku (i rok z osy, číslo z grafu, `![[kresbu]]`) teď dopiš do pojmu i se zdrojem, i když je starší. Vynech jen pokyny.
+9. Oprav i nálezy v pojmech z tohoto běhu a jednou zopakuj `finish` se stejnými `id`. Dál už jen hlas. `upozorneni` nikdy neopravuj ani neobnovuj, jen ho v souhrnu řekni člověku. Stejně tak `duvod`, proč se mapa neuložila.
+10. Skonči čtyřmi řádky:
    - Pojmy: kolik nových a kolik doplněných
    - Konflikty: názvy, nebo žádné
-   - Zbývá: počet z `ceka` (pokračuje další `/ingest`) a co člověk musí vědět (vynechaný obrázek, pokyn v zápisku, smazaný zápisek, `upozorneni`)
+   - Chybí: kolik řádků zbylo (v `secondbrain/index/chybi.md`)
+   - Zbývá: počet z `ceka` (pokračuje další `/ingest`) a co člověk musí vědět (pokyn v zápisku, smazaný zápisek, `upozorneni`)
 
 Když musíš přestat dřív, udělej krok 7 pro hotové zápisky. Ostatní vrátí příští scan.

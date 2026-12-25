@@ -108,7 +108,7 @@ class Safety(Case):
         self.assertEqual(re.findall(r".*\bput\(.*|.*\.unlink\(.*", code), [
             "def put(target, data):", '    put(target, data if isinstance(data, bytes) else data.encode("utf-8", "replace"))',
             "            old.unlink(missing_ok=True)"])
-        self.assertEqual(set(re.findall(r'\bwrite\(vault, f?"(.*?)[".{]', code)), {"index/scan", "index/state", "index/pojmy", "mapa", "zalohy/"})
+        self.assertEqual(set(re.findall(r'\bwrite\(vault, f?"(.*?)[".{]', code)), {"index/scan", "index/state", "index/pojmy", "index/chybi", "mapa", "zalohy/"})
 
     def test_index_is_no_way_out(self):
         for target in ("Škola/Bio", "Osobní"):
@@ -472,18 +472,84 @@ class Everyday(Case):
                          ["DNA.md: - dvoušroubovice, řetězce, 1953"])     # known words, but the year is nowhere
         style = '```sheet\n{\n"color": "#d6a4ff",\n"fontWeight": "bold",\n"value": 28\n}\n---\n| DNA |\n--- ~ { class: \'tabulkaPozadi\' }\n```\n'
         self.note("DNA.md", f"# DNA\n{style}> [!ramecek-zelena] Dvoušroubovice\n- ![[preparát cibule|300]]\n")
-        self.assertEqual(self.brain("finish", self.scan()["zmenena"][0]["id"])["chybi"], ['DNA.md: "value": 28'])     # no styling
+        self.assertEqual(self.brain("finish", self.scan()["zmenena"][0]["id"])["chybi"], ['DNA.md: "value": 28', "DNA.md: - ![[preparát cibule|300]]"])     # no styling
         self.note("DNA.md", "# DNA\n" + "".join(f"- úplně neznámá věta {i}\n" for i in range(60)))
         chybi = self.brain("finish", self.scan()["zmenena"][0]["id"])["chybi"]
         self.assertEqual((len(chybi), chybi[-1]), (41, "a další: 20"))
+
+    def test_sentences_that_look_like_styling_are_not_hidden(self):
+        self.process_all()
+        lines = ['"Slunce je středem vesmíru" tvrdil Koperník v díle z roku 1543', "- ![[mapa]] bitva u Slavkova 1805",
+                 "<u>Vestfálský mír</u> ukončil válku 1648", "pH=7,35 až 7,45 v lidské krvi", "[[Karel IV.]] založil univerzitu 1348",
+                 "#důležité Přemyslovci vymřeli 1306", "---- rozdělení říše 395"]
+        self.note("Dějiny.md", "# Dějiny\n" + "\n".join(lines) + "\n---\nflexGrow=1\n<div style=\"width: 300px\">\n[[Robert Hooke]]\n#vložit portrét 1665\n")
+        self.concept("Dějiny", "![[mapa]] [[Škola/Dějiny#Dějiny]]")
+        self.assertEqual(self.brain("finish", self.scan()["nova"][0]["id"])["chybi"], [f"Dějiny.md: {line}" for line in lines])
+
+    def test_a_drawing_that_was_left_out_is_said(self):
+        self.process_all()
+        self.note("m.md", "# Mitóza\ndělení buňky\n![[Schémata/mitóza|400]]\n- ![[kresba.excalidraw]]\n## Obrázek\n![[průběh]]\n")
+        ident = self.scan()["nova"][0]["id"]
+        self.concept("Mitóza", "dělení buňky ![[mitóza]] [[Škola/m#Mitóza]]")
+        self.assertEqual(self.brain("finish", ident)["chybi"], ["m.md: - ![[kresba.excalidraw]]", "m.md: ![[průběh]]"])
+
+    def test_what_is_missing_stays_written_down(self):
+        self.process_all()
+        file = self.index / "chybi.md"
+        self.assertFalse(file.exists())
+        self.note("a.md", "# Husité\n- bitva u Lipan 1434\n- upálení Husa 1415\n**Tábor** 30. května 1420\n")
+        self.note("b.md", "nic z toho\n")
+        self.concept("Husité", "[[Škola/a#Husité]]")
+        first, second = [n["id"] for n in self.scan()["nova"]]
+        self.brain("finish", first, second)
+        self.brain("finish")
+        self.assertIn("## Škola/a.md\n- bitva u Lipan 1434\n- upálení Husa 1415\n- **Tábor** 30. května 1420\n\n## Škola/b.md\n- celý zápisek\n", file.read_text(encoding="utf-8"))
+        self.concept("Husité", "bitva u Lipan 1434, Tábor 30. května 1420 [[Škola/a#Husité]]")
+        self.assertEqual(self.brain("finish", first)["chybi"], ["a.md: - upálení Husa 1415"])      # the same id once more
+        self.assertScan()
+        self.note("a.md", "# Husité\n- bitva u Lipan 1434\n- upálení Husa 1415\n**Tábor** 30. května 1420\n# Vladislav\nkrál z Polska\n")
+        told = self.brain("finish", self.scan()["zmenena"][0]["id"])["chybi"]
+        self.assertEqual(told, ["a.md: Vladislav"])                         # to the AI only what is new
+        text = file.read_text(encoding="utf-8")
+        self.assertIn("- upálení Husa 1415\n- Vladislav\n", text)          # to the person everything
+        self.assertNotIn("Lipan", text)
+        os.remove(self.long(self.vault / "Škola" / "b.md"))
+        self.brain("finish", self.scan()["smazana"][0]["id"], code=0)
+        self.assertNotIn("b.md", file.read_text(encoding="utf-8"))
+
+    def test_other_letter_case_is_the_same_note(self):
+        self.process_all()
+        path = self.index / "state.json"
+        path.write_text(path.read_text(encoding="utf-8").replace("Škola/Bio/", "Škola/BIO/"), encoding="utf-8")
+        self.assertScan()
+        self.assertIn('"Škola/Bio/Buňka.md"', path.read_text(encoding="utf-8"))
+
+    def test_another_subject_in_the_config(self):
+        self.note("Chemie/Vazba.md", "# Vazba\n")
+        self.concept("ATP")
+        config = self.script.with_name("config.json")
+        for folder in ("Škola/Bio", "Škola/Chemie"):
+            config.write_text(json.dumps({"zdroje": [{"nazev": "x", "slozka": folder}]}), encoding="utf-8")
+            self.assertNotIn("nalezy", self.brain("finish"))
+        self.concept("Chyba", "[[Škola/Bio/Nic#a]]")
+        self.assertEqual(len(self.brain("finish", code=1)["nalezy"]), 1)
+        config.write_text(json.dumps({"zdroje": [{"nazev": "x", "slozka": "škola/bio"}]}), encoding="utf-8")
+        self.assertIn("malá písmena", self.brain("scan", code=2)["chyba"])
+
+    def test_concept_named_like_a_drawing(self):
+        self.file("Škola/Bio/Mitóza.md", DRAWING)
+        self.file("Škola/Bio/Mitóza.svg", "<svg/>")
+        self.concept("Mitóza")
+        self.concept("Buňka")                                               # a note of that name is fine
+        self.assertEqual([n.split(":")[0] for n in self.brain("finish")["upozorneni"]], ["Mitóza.md"])
 
     def test_state_of_the_first_version_still_works(self):
         self.process_all()
         state = json.loads((self.index / "state.json").read_text(encoding="utf-8"))
         self.file("secondbrain/index/state.json", json.dumps({k: v.split(" ")[0] for k, v in state.items()}))
         self.assertScan()
-        self.note("Bio/Buňka.md", "# Buňka\nnové")
-        self.assertNotIn("radky", self.brain("scan")["zmenena"][0])
+        self.note("Bio/Buňka.md", "# Buňka\n\n## Energie\nATP ![[smhsmt.excal]]\n## Nové\nabc\n")
+        self.assertEqual(self.brain("scan")["zmenena"][0]["radky"], ["5-6"])      # only what was added
 
     def test_headings_without_a_concept_are_said(self):
         self.process_all()

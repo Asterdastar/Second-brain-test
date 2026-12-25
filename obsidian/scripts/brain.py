@@ -19,14 +19,14 @@ Lives in Vault/secondbrain/scripts/ next to config.json (the list of source fold
     find    "nalezeno": number, "pojmy": ["ATP.md: definition"] (the first 30, those with the word in the name first)
     index   "pojmu": number
     check   "pojmu", "nalezu", "nalezy": [{"kde": "ATP.md:9", "text"}] (the first 20)
-    finish  like done (with IDs) and check, "chybi": ["Buňka.md: Korek"] = headings and lines of the notes that
-            did not get into any concept,
+    finish  like done (with IDs) and check, "chybi": ["Buňka.md: Korek"] = headings, lines and pictures of the
+            notes that did not get into any concept ("dal" = what to do about it),
             "mapa": {"ulozeno": true} or {"ulozeno": false, "duvod"}; "upozorneni":
             ["ATP.md: ubylo 5 řádků"]; a person should look at them, it is nothing for the AI to repair
 Exit code ("kod"): 0 fine, 1 finished but something needs attention, 2 stopped, the reason is in "chyba".
 
 It writes only into secondbrain/: index/scan.json (last scan), index/state.json (processed notes: hash of the note and of its parts),
-index/pojmy.tsv (header, then name, aliases, predmet, definice, soubor), mapa.html and zalohy/. Everything else in the
+index/pojmy.tsv (header, then name, aliases, predmet, definice, soubor), index/chybi.md, mapa.html and zalohy/. Everything else in the
 vault is only read. Hashes ignore BOM and CRLF, so moving to Linux changes nothing. Nothing goes to the internet.
 
 mapa.html is scripts/index.html with the text of all concepts inside. Pictures are linked, not copied: ![[X]] shows
@@ -74,6 +74,7 @@ TEMPORARY = ".brain.tmp"
 COPY = re.compile(r"\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d\.zip")
 AT_ONCE = 25000         # characters of notes in one scan; a longer note goes alone
 PICTURES = (".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp")
+LOOK = re.compile(r'\s*(#{1,6}\s|#vložit\b|```|===|---\s*(~.*)?$|flexGrow=|type:\s*\w+\s*$|\[\[[^\]]*\]\]\s*$|"(?!label|value|title)\w+"\s*:)', re.I)
 PLACE = '<script type="application/json" id="vaultData"></script>'
 
 
@@ -129,8 +130,11 @@ def find_vault(script):
     for folder in folders:
         if folder[:1] in ("", ".") or "/." in folder or ":" in folder or fold(folder).split("/")[0] == "secondbrain":
             raise Stop(f"config.json: „{folder}“ nemůže být zdrojová složka.")
-        if not (vault.root / folder).is_dir():
-            raise Stop(f"Zdrojová složka „{folder}“ nejde najít. Nic jsem nezměnil.")
+        place = vault.root
+        for part in folder.split("/"):      # Windows would open "škola" too, but links and processed notes say "Škola"
+            if not (place / part).is_dir() or nfc(part) not in map(nfc, os.listdir(place)):
+                raise Stop(f"Zdrojová složka „{folder}“ nejde najít, zkontroluj i velká a malá písmena. Nic jsem nezměnil.")
+            place /= part
         vault.sources.append(folder)
     return vault
 
@@ -358,8 +362,13 @@ def scan(vault, limit):
     load_concepts(vault)        # stops here when one cannot be read
     backup(vault)       # as it was before the AI starts
     state = load(vault, "state.json")
-    new, changed, seen, unread, drawings, same, skipped = {}, {}, set(), [], [], 0, 0
-    for path in source_notes(vault):
+    new, changed, seen, unread, drawings, same, skipped, older = {}, {}, set(), [], [], 0, 0, False
+    paths = source_notes(vault)
+    here, written = {nfc(path) for path in paths}, {fold(key): key for key in state}
+    for key in here - state.keys():         # the same note, only the letter case of a folder or name is other
+        if fold(key) in written and written[fold(key)] not in here:
+            state[key], older = state.pop(written.pop(fold(key))), True
+    for path in paths:
         key = nfc(path)
         try:
             if key in seen:             # the same name twice, composed and decomposed
@@ -377,12 +386,14 @@ def scan(vault, limit):
         sha = hashlib.sha256(plain(data)).hexdigest()
         if state.get(key, "").split(" ")[0] == sha:
             same += 1
+            if state[key] == sha:       # processed by the first version, which did not know parts
+                state[key], older = " ".join([sha, *(part[3] for part in sections(data))]), True
         else:
             parts, known = sections(data), state.get(key, "").split(" ")[1:]
             fresh = [part for part in parts if part[3] not in known]
             note = {"cesta": path, "znaku": len(data.decode("utf-8", "replace")), "radku": parts[-1][1], "sha": sha,
-                    "casti": " ".join([sha, *(part[3] for part in parts)]), "nadpisy": [p[2] for p in fresh if p[4]], "useky": [[p[0], p[1], p[2]] for p in fresh],
-                    "dvakrat": sorted(t for t, n in Counter(bare(p[2][-1]) for p in parts if p[2]).items() if n > 1)}
+                    "casti": " ".join([sha, *(part[3] for part in parts)]), "nadpisy": [p[2] for p in fresh if p[4]],
+                    "useky": [p[:2] for p in fresh]}
             if len(fresh) < len(parts):         # an old note: only what is new in it
                 lines, spans = plain(data).decode("utf-8", "replace").split("\n"), []
                 for first, last, *_ in fresh:
@@ -413,10 +424,8 @@ def scan(vault, limit):
         for key, note in notes.items():
             sha = note.pop("sha")
             ident = hashlib.sha256(f"{kind}|{key}|{sha}".encode("utf-8", "replace")).hexdigest()[:10]
-            headings, twice, size = note.pop("nadpisy", []), note.pop("dvakrat", []), note.get("znaku", 0)
-            parts = note.pop("useky", [])
-            saved[ident] = {"cesta": key, "puvodni": note.get("puvodni"), "sha": note.pop("casti", None),
-                            "nadpisy": headings, "dvakrat": twice, "useky": parts}
+            headings, parts, size = note.pop("nadpisy", []), note.pop("useky", []), note.get("znaku", 0)
+            saved[ident] = {"cesta": key, "puvodni": note.get("puvodni"), "sha": note.pop("casti", None), "useky": parts}
             if limit and (len(saved) - len(waiting) > limit or total and total + size > AT_ONCE):
                 waiting.append(size)
                 continue
@@ -430,6 +439,8 @@ def scan(vault, limit):
                 note["pojmy"] = sorted(f for f, t in texts.items() if any(x in t for x in links))
             data.setdefault(kind, []).append({"id": ident, **note})
             text.append(f"  {ident}  {kind}  {note['cesta']}")
+    if older:
+        write(vault, "index/state.json", json.dumps(dict(sorted(state.items())), ensure_ascii=False, indent=0) + "\n")
     write(vault, "index/scan.json", json.dumps(saved, ensure_ascii=False, indent=0) + "\n")
     if waiting:
         data["ceka"] = {"zapisku": len(waiting), "znaku": sum(waiting)}
@@ -496,6 +507,8 @@ def check(vault):
     def exists(target):         # a name may hold "#" itself: C# základy#Úvod
         ends = [len(target)] + [m.start() for m in re.finditer("#", target)]
         paths = [re.sub(r"^(secondbrain/)?pojmy/|\.md$", "", fold(target[:end].strip())) for end in ends]
+        if "/" in target and any((vault.root / f"{re.sub(r'[.]md$', '', target[:end].strip())}.md").is_file() for end in ends):
+            return True             # a note of a subject that is not in config.json now
         return target.startswith("#") or any(p in targets or re.search(r"\.[a-z0-9]{2,10}$", p) for p in paths)
 
     for path in sorted(vault.concepts.rglob("*.md")):
@@ -553,6 +566,10 @@ def find_pictures(vault, concepts):
         for name in files:
             if name.lower().endswith((*PICTURES, ".md")):
                 there.setdefault(fold(name), []).append(Path(folder, name).relative_to(vault.root).as_posix())
+    for c in concepts:
+        beside = (p[:-3] + ext for p in there.get(fold(c.file), []) for ext in (".svg", ".png"))
+        if any(p in there.get(fold(p.split("/")[-1]), []) for p in beside):
+            notices.append(f"{c.file}: stejně se jmenuje kresba, Obsidian je může zaměnit. Přejmenuj pojem v Obsidianu")
     for c, embed in ((c, embed) for c in concepts for embed in c.embeds):
         forms = [re.sub(r"\.md$", "", e.strip().strip("/"), flags=re.I) for e in (embed, re.sub(r"#[^#]*$", "", embed))]
         found, exact = [], []
@@ -609,50 +626,77 @@ def words(text):
     return {w[:5] for w in re.findall(r"[^\W_]+", plain_text) if len(w) > 3 or w.isdigit()}
 
 
-def uncovered(vault, idents):
-    """What of the finished notes did not get into the concepts: headings that no concept links to, and under the others
-    lines whose words are mostly, or whose numbers are, not in the concepts of that note. The AI looks at them once more."""
-    found, missing = load(vault, "scan.json"), []
+def drawing_name(target):
+    return re.sub(r"(\.md|\.svg|\.png)$", "", fold(re.split(r"\\?\||#", target)[0].strip())).split("/")[-1]
+
+
+def left_out(vault, note, data):
+    """[(first line of the part, text)] of what a note says and no concept has: headings that no concept links to, and under
+    the others lines whose words are mostly, or whose numbers are, not in the concepts of that note, and pictures."""
+    stem, parts = fold(note["cesta"])[:-3], sections(data)
+    own = (stem, stem.split("/")[-1], stem + ".md")
+    starts = tuple(o + "#" for o in own[:2])
     concepts = [(c, [fold(target).replace(".md#", "#") for _, target in c.links]) for c in load_concepts(vault)]
-    links = [link for _, targets in concepts for link in targets]
-    for note in (found[i] for i in idents if i in found and found[i]["sha"] and "useky" in found[i]):
-        stem = fold(note["cesta"])[:-3]
-        names = {bare(part) for start in (stem + "#", stem.split("/")[-1] + "#") for link in links if link.startswith(start)
-                 for part in link[len(start):].split("#")}
-        name, twice, ok = note["cesta"].split("/")[-1], note["dvakrat"], set()
-        if note["nadpisy"] and not names and not any(link in (stem, stem.split("/")[-1], stem + ".md") for link in links):
-            missing.append(name)            # nothing at all, also a note without headings
+    concepts = [(c, links) for c, links in concepts if any(link in own or link.startswith(starts) for link in links)]
+    names = {bare(part) for _, links in concepts for link in links for s in starts if link.startswith(s)
+             for part in link[len(s):].split("#")}
+    if not concepts:
+        return [(part[0], "") for part in parts if part[4]]         # nothing at all
+    twice, ok = {t for t, n in Counter(bare(p[2][-1]) for p in parts if p[2]).items() if n > 1}, set()
+    for path in (part[2] for part in parts if part[4]):
+        keys = [bare(title) for title in path]
+        ok |= {tuple(path[:i + 1]) for i in range(len(path)) if any(k in names and k not in twice for k in keys[i:])}
+        if keys and keys[-1] in twice and keys[-1] in names and (not keys[:-1] or names & set(keys[:-1])):
+            ok.add(tuple(path))         # "Průběh" is there twice: it counts with its own parent only
+    there = words("\n".join(c.stem + "\n" + c.data.decode("utf-8") for c, _ in concepts))
+    pictures = {drawing_name(embed) for c, _ in concepts for embed in c.embeds}
+    lines, start, out = data.decode("utf-8", "replace").split("\n"), 0, []
+    if lines[0].strip() == "---":
+        start = next((i + 1 for i, line in enumerate(lines[1:], 1) if line.strip() == "---"), 0)
+    body = visible(lines)
+    for first, last, path, _, says in parts:
+        if says and path and tuple(path) not in ok:
+            out.append((first, " > ".join(path[-2:] if bare(path[-1]) in twice else path[-1:])))
             continue
-        for path in note["nadpisy"]:
-            keys = [bare(title) for title in path]
-            ok |= {tuple(path[:i + 1]) for i in range(len(path)) if any(k in names and k not in twice for k in keys[i:])}
-            if keys and keys[-1] in twice and keys[-1] in names and (not keys[:-1] or names & set(keys[:-1])):
-                ok.add(tuple(path))         # "Průběh" is there twice: it counts with its own parent only
-        missing += [f"{name}: {' > '.join(path[-2:] if bare(path[-1]) in twice else path[-1:])}"
-                    for path in note["nadpisy"] if path and tuple(path) not in ok]
+        for i in range(max(first - 1, start), last):
+            asked = words(re.sub(r"\[![^\]]*\]|!\[\[.*?\]\]|</?\w[^<>]*>", " ", lines[i]))
+            lost = asked - there        # most of the words, or a year or another number
+            if (len(asked) > 1 and not LOOK.match(lines[i])
+                    and (len(lost) * 2 > len(asked) or any(w.isdigit() and len(w) > 1 for w in lost))
+                    or any(m[1] and drawing_name(m[2]) not in pictures for m in LINK.finditer(body[i]))):
+                out.append((first, lines[i].strip()[:120]))
+    return out
+
+
+def uncovered(vault, idents):
+    """Says what the finished notes have and the concepts don't: to the AI only from the new parts, so that it looks once
+    more, and to the person all of it in index/chybi.md, which stays there when the AI doesn't get to it."""
+    found, told = load(vault, "scan.json"), []
+    try:
+        text = (vault.index / "chybi.md").read_text(encoding="utf-8-sig")
+    except (OSError, ValueError):
+        text = ""
+    before = {part.split("\n")[0]: part for part in re.split(r"(?m)^## ", text)[1:]}
+    after = dict(before)
+    for note in (found[i] for i in idents if i in found and "useky" in found[i]):
+        after.pop(note["puvodni"] or note["cesta"], None)
         try:
-            data = plain((vault.root / note["cesta"]).read_bytes())
+            data = plain((vault.root / note["cesta"]).read_bytes()) if note["sha"] else b""
         except OSError:
             continue
-        if hashlib.sha256(data).hexdigest() != note["sha"].split(" ")[0]:
-            continue                        # changed meanwhile, the next scan brings it again
-        own = (stem, stem.split("/")[-1], stem + ".md")
-        there = words("\n".join(c.stem + "\n" + c.data.decode("utf-8") for c, targets in concepts if any(t.split("#")[0] in own or t.startswith(
-            tuple(o + "#" for o in own)) for t in targets)))
-        lines, start = data.decode("utf-8", "replace").split("\n"), 0
-        if lines[0].strip() == "---":
-            start = next((i + 1 for i, line in enumerate(lines[1:], 1) if line.strip() == "---"), 0)
-        for first, last, path in note["useky"]:
-            for line in lines[max(first - 1, start):last] if not path or tuple(path) in ok else []:
-                asked = words(re.sub(r"\[![^\]]*\]", "", line))
-                lost = asked - there        # most of the words, or a year or another number
-                if len(asked) < 2 or re.match(r'\s*(#|```|===|---|\w+=|<|[-*] !\[\[|!?\[\[|"(?!label|value|title))', line):
-                    continue
-                if len(lost) * 2 > len(asked) or any(w.isdigit() and len(w) > 1 for w in lost):
-                    missing.append(f"{name}: {line.strip()[:120]}")
-    missing = missing[:40] + [f"a další: {len(missing) - 40}"] * (len(missing) > 40)
-    told = {"chybi": missing, "dal": "Dopiš látku z chybi do pojmů, pak spusť finish bez id."}
-    return 0, told if missing else {}, [f"Není v pojmech: {m}" for m in missing]
+        if not note["sha"] or hashlib.sha256(data).hexdigest() != note["sha"].split(" ")[0]:
+            continue                    # deleted, or changed meanwhile and the next scan brings it again
+        out, fresh, name = left_out(vault, note, data), {part[0] for part in note["useky"]}, note["cesta"].split("/")[-1]
+        told += dict.fromkeys(f"{name}: {text}" if text else name for first, text in out if first in fresh)
+        if out:
+            rows = dict.fromkeys("- " + re.sub(r"^[-*+]\s+", "", text or "celý zápisek") for _, text in out)
+            after[note["cesta"]] = "\n".join([note["cesta"], *rows, ""])
+    if after != before:
+        write(vault, "index/chybi.md", "# Co není v pojmech\n\nPíše skript po každém /ingest. Něco jsou jen pokyny a názvy, "
+              "zbytek v pojmech opravdu chybí. Co sis do pojmu dopsal sám, tady smaž.\n\n" + "\n".join("## " + after[path].rstrip("\n") + "\n" for path in sorted(after)))
+    told = told[:40] + [f"a další: {len(told) - 40}"] * (len(told) > 40)
+    told, text = {"chybi": told, "dal": "Dopiš látku z chybi do pojmů a finish se stejnými id zopakuj jen jednou, zbytek zůstane v chybi.md."}, told
+    return 0, told if text else {}, [f"Není v pojmech: {m}" for m in text]
 
 
 def finish(vault, idents):
