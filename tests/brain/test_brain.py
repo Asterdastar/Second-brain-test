@@ -467,6 +467,12 @@ class Everyday(Case):
         self.assertEqual(self.brain("finish", ident)["chybi"], ["DNA.md: - [1869] Friedrich Miescher izoloval nuklein"])
         path.write_bytes(path.read_bytes() + "- 1869: Miescher izoloval nuklein\n".encode())
         self.assertNotIn("chybi", self.brain("finish", ident))
+        self.note("DNA.md", "# DNA\n- dvoušroubovice, řetězce, 1953\n- dvoušroubovice, 2 řetězce\n")
+        self.assertEqual(self.brain("finish", self.scan()["zmenena"][0]["id"])["chybi"],
+                         ["DNA.md: - dvoušroubovice, řetězce, 1953"])     # known words, but the year is nowhere
+        style = '```sheet\n{\n"color": "#d6a4ff",\n"fontWeight": "bold",\n"value": 28\n}\n---\n| DNA |\n--- ~ { class: \'tabulkaPozadi\' }\n```\n'
+        self.note("DNA.md", f"# DNA\n{style}> [!ramecek-zelena] Dvoušroubovice\n- ![[preparát cibule|300]]\n")
+        self.assertEqual(self.brain("finish", self.scan()["zmenena"][0]["id"])["chybi"], ['DNA.md: "value": 28'])     # no styling
         self.note("DNA.md", "# DNA\n" + "".join(f"- úplně neznámá věta {i}\n" for i in range(60)))
         chybi = self.brain("finish", self.scan()["zmenena"][0]["id"])["chybi"]
         self.assertEqual((len(chybi), chybi[-1]), (41, "a další: 20"))

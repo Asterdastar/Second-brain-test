@@ -118,7 +118,8 @@ async function run() {
   const rests = await until(17, async () => await look("quiet()") > 2000);
 
   const whole = /<\/html>\s*$/i.test(readFileSync(page, "utf8"));
-  say("the page is whole and starts without an error", [!whole && "the end of the file is missing", ...errors]);
+  const paper = (await tab("Runtime.evaluate", { expression: `["md-img", "md-img-inline"].every(c => { const i = document.body.appendChild(new Image()); i.className = c; const b = getComputedStyle(i).backgroundColor; i.remove(); return b === "rgb(255, 255, 255)"; })`, returnByValue: true })).result.value;
+  say("the page is whole and starts without an error", [!whole && "the end of the file is missing", !paper && "drawings have no white paper, their dark lines would be lost on the dark page", ...errors]);
 
   let want = { from: "data.json", count: 0, more: 0 }, unreadable = "";
   try { want = expected(); } catch (e) { unreadable = `the data can't be read (${e.message.split("\n")[0]})`; }

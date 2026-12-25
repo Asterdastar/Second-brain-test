@@ -32,7 +32,7 @@ Ukázka s cizími daty: <https://asterdastar.github.io/Second-brain-test/>
 
 3. V `secondbrain/scripts/config.json` napiš do `slozka` jeden předmět, nejlíp ten, ze kterého píšeš nejdřív, třeba `"Škola/Biologie"`. Další přidáš později.
 4. Nastav, co AI smí: [obsidian/antigravity/README.md](obsidian/antigravity/README.md). Tenhle krok nevynechávej.
-5. V Obsidianu v nastavení Excalidraw zapni **Auto-export SVG** a **Keep the .SVG and/or .PNG filenames in sync with the drawing file**. **Export both dark- and light-themed image** nech vypnuté. Mapa pak ukazuje celou kresbu i s tím, co do ní dokreslíš. Starší kresby otevři a něco v nich změň, jinak se neexportují.
+5. V Obsidianu v nastavení Excalidraw zapni **Auto-export SVG** a **Keep the .SVG and/or .PNG filenames in sync with the drawing file**. **Export both dark- and light-themed image** nech vypnuté a **Export image with theme** vypni, jinak by kresby z tmavého režimu nebyly v mapě čitelné. Zapni **Excalidraw preview to match Obsidian theme**, ať zůstanou čitelné i v Obsidianu. Mapa pak ukazuje celou kresbu i s tím, co do ní dokreslíš. Starší kresby otevři a něco v nich změň, jinak se neexportují.
 
 **Máš ve vaultu starší verzi?** Udělej kroky 2 až 5 znovu. `config.json` se přitom přepíše, tak v něm `slozka` nastav znovu. `settings.json` nahraď celý: řádek `"ask": ["command(*)"]` v něm nesmí zůstat. Naklonovanou složku webu už nepotřebuješ. Můžou v ní být tvoje pojmy, tak z ní nic neposílej (**Push**).
 
