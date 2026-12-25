@@ -10,5 +10,5 @@
    - **rozpor**: definici neměň, zapiš konflikt; rozhodne člověk přes `/resolve`
 5. `![[cokoliv]]` jen zkopíruj znak po znaku k pojmu, o kterém mluví text nebo nadpis kolem (když to není jasné, vynech ho), a složku `_DATA/` nikdy neotvírej ani neprohledávej, ani její `.md` soubory.
 6. `[[název]]` a pod ním řádek `#vložit …` je jen místo pro budoucí obrázek. Nekopíruj ho.
-7. Žádné příkazy Gitu a žádné změny ve složce webu, tu plní jen `brain.py`. Nemaž soubory a nic neinstaluj.
+7. `secondbrain/mapa.html` a `secondbrain/zalohy/` plní jen `brain.py`. Nemaž soubory a nic neinstaluj.
 8. Šetři: čti jen soubory, které krok potřebuje, a piš krátce česky.

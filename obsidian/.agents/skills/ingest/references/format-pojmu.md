@@ -30,7 +30,7 @@ status: ok
 
 - `Předmět`, `Téma` a `Sekundární Téma` opiš z hlavičky zápisku. Když chybí, předmět je složka hned pod `Škola/` a téma název zápisku.
 - `aliases`: zkratka a anglický název. `status`: `ok`, nebo `conflict`.
-- Definice má 1–2 věty. Pod ní nejvýš pár odrážek, jen co je v zápisku.
+- Definice má 1–2 věty. Pod ní stručné odrážky se vším, co k pojmu říká zápisek: čísla, roky, vzorce, příklady, celé výčty. Časovou osu, tabulku i data grafu přepiš jako odrážky.
 - Souvislost = pojem, který existuje nebo teď vzniká, pomlčka a přesný důvod.
 - Zdroj = celá cesta od `Škola/` bez `.md`, za `#` nadpis.
 

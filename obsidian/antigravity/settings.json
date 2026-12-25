@@ -4,12 +4,12 @@
   "permissions": {
     "allow": [
       "write_file(C:/CESTA/K/VAULTU/secondbrain/pojmy)",
-      "write_file(C:/CESTA/K/VAULTU/secondbrain/index/konflikty.md)"
+      "write_file(C:/CESTA/K/VAULTU/secondbrain/index/konflikty.md)",
+      "command(regex:python secondbrain/scripts/brain\\.py( [\\p{L}\\p{N}_-]+)+)"
     ],
     "deny": [
       "write_file(C:/CESTA/K/VAULTU/Škola)",
       "read_file(C:/CESTA/K/VAULTU/_DATA)"
-    ],
-    "ask": ["command(*)"]
+    ]
   }
 }

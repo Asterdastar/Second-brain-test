@@ -34,7 +34,7 @@ class Texts(unittest.TestCase):
     @unittest.skipUnless((BRAIN / "brain.py").exists(), "no brain.py here yet, set BRAIN_DIR")
     def test_commands_exist(self):
         used = {m for path in LIMITS for m in re.findall(r"brain\.py ([a-z]+)([^`;\n]*)", read(path))}
-        self.assertEqual({"scan", "done", "finish"}, {name for name, _ in used})
+        self.assertEqual({"scan", "find", "finish"}, {name for name, _ in used})
         for name, rest in used:
             run = brain(BRAIN / "brain.py", name, "--help")
             self.assertEqual(0, run.returncode, run.stderr)

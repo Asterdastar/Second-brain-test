@@ -44,13 +44,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Collect only what belongs on the web
-        run: |
-          shopt -s nullglob
-          mkdir _site
-          for file in index.html data.json .nojekyll secondbrain/pojmy/*.md secondbrain/index/manifest.json _DATA/Attachments/*.svg; do
-            if [ -f "$file" ] && [ ! -L "$file" ]; then cp --parents -- "$file" _site/; fi
-          done
-          find _site -type f | wc -l
+        run: mkdir _site && cp index.html data.json .nojekyll _site/
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
