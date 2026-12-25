@@ -1,4 +1,5 @@
 // Is the site whole and does it start?   node tests/site/check.mjs [--root <folder>] [--port <number>]
+//                                                  node tests/site/check.mjs --map <vault>/secondbrain/mapa.html
 // Prints one line for each of three points and ends with 0 when all are fine, otherwise with 1.
 // Needs Node 24 and an installed Chrome or Edge (or its path in CHROME_PATH), nothing else.
 import { spawn } from "node:child_process";
@@ -6,10 +7,11 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-const { values } = parseArgs({ options: { root: { type: "string", default: "." }, port: { type: "string", default: "0" } } });
-const root = resolve(values.root), sleep = ms => new Promise(r => setTimeout(r, ms));
+const { values } = parseArgs({ options: { root: { type: "string", default: "." }, port: { type: "string", default: "0" }, map: { type: "string" } } });
+const root = resolve(values.root), page = resolve(values.map || join(root, "index.html")), sleep = ms => new Promise(r => setTimeout(r, ms));
 let server, chrome, profile, failed = false;
 const say = (name, faults) => {
   faults = faults.filter(Boolean);
@@ -17,18 +19,16 @@ const say = (name, faults) => {
   console.log(faults.length ? `FAULT  ${name}: ${faults.join("; ")}` : `ok     ${name}`);
 };
 
-/** What the map has to show: the notes in the manifest, or data.json when there are none. */
+/** What the map has to show: the concepts inside the page, or data.json when there are none. */
 function expected() {
-  let notes = [];
-  try { notes = JSON.parse(readFileSync(join(root, "secondbrain/index/manifest.json"), "utf8")); } catch { /* no notes yet */ }
-  notes = Array.isArray(notes) ? [...new Set(notes.filter(n => /\.md$/i.test(n)))] : [];
-  if (!notes.length) {
+  const inside = /<script type="application\/json" id="vaultData">([^<]+)</.exec(readFileSync(page, "utf8"));
+  if (!inside) {
     const data = JSON.parse(readFileSync(join(root, "data.json"), "utf8"));
     return { from: "data.json", count: data.concepts.length, more: data.frontier?.length || 0, title: data.concepts[0].title };
   }
-  const text = readFileSync(join(root, "secondbrain/pojmy", notes[0]), "utf8");
-  const title = (/^name:[ \t]*(\S.*)$/m.exec(text)?.[1] || notes[0].replace(/\.md$/i, "")).replace(/^["'\s]+|["'\s]+$/g, "");
-  return { from: "manifest.json", count: notes.length, more: 0, title };
+  const [[file, text], ...others] = Object.entries(JSON.parse(inside[1]).pojmy);
+  const title = (/^name:[ \t]*(\S.*)$/m.exec(text)?.[1] || file.replace(/\.md$/i, "")).replace(/^["'\s]+|["'\s]+$/g, "");
+  return { from: "the page", count: others.length + 1, more: 0, title };
 }
 
 function serve() {
@@ -99,26 +99,26 @@ function lookout() {
 }
 
 async function run() {
-  if (!existsSync(join(root, "index.html"))) throw new Error("index.html is missing");
-  const address = await serve(), errors = new Set();
+  if (!existsSync(page)) throw new Error(`${page} is missing`);
+  const address = values.map ? pathToFileURL(page).href : await serve(), errors = new Set();
   const send = startBrowser((method, p) => { // things that can't be fetched are not reported here
     if (method === "Runtime.exceptionThrown") errors.add((p.exceptionDetails.exception?.description || p.exceptionDetails.text).split("\n")[0]);
     if (method === "Runtime.consoleAPICalled" && p.type === "error") errors.add(p.args.map(a => a.description || a.value).join(" ").split("\n")[0]);
   });
   const { targetId } = await send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
-  const page = (method, params) => send(method, params, sessionId);
-  const look = async what => (await page("Runtime.evaluate", { expression: `window.__look?.${what}`, returnByValue: true })).result.value;
+  const tab = (method, params) => send(method, params, sessionId);
+  const look = async what => (await tab("Runtime.evaluate", { expression: `window.__look?.${what}`, returnByValue: true })).result.value;
   const until = async (seconds, test) => { for (const end = Date.now() + seconds * 1000; ; await sleep(100)) { const v = await test(); if (v || Date.now() > end) return v; } };
-  await page("Page.enable");
-  await page("Runtime.enable");
-  await page("Page.addScriptToEvaluateOnNewDocument", { source: `(${lookout})()` });
-  await page("Page.navigate", { url: address });
+  await tab("Page.enable");
+  await tab("Runtime.enable");
+  await tab("Page.addScriptToEvaluateOnNewDocument", { source: `(${lookout})()` });
+  await tab("Page.navigate", { url: address });
   await until(10, () => look("dots()"));
   const rests = await until(17, async () => await look("quiet()") > 2000);
 
-  const whole = /<\/html>\s*$/i.test(readFileSync(join(root, "index.html"), "utf8"));
-  say("index.html is whole and starts without an error", [!whole && "the end of the file is missing", ...errors]);
+  const whole = /<\/html>\s*$/i.test(readFileSync(page, "utf8"));
+  say("the page is whole and starts without an error", [!whole && "the end of the file is missing", ...errors]);
 
   let want = { from: "data.json", count: 0, more: 0 }, unreadable = "";
   try { want = expected(); } catch (e) { unreadable = `the data can't be read (${e.message.split("\n")[0]})`; }
@@ -130,12 +130,12 @@ async function run() {
   if (dots && !want.title) faults.push("the search couldn't be tried without data");
   if (dots && want.title) {
     const word = want.title.split(/[^\p{L}\p{N}]+/u).sort((a, b) => b.length - a.length)[0];
-    for (const c of word) for (const type of ["keyDown", "keyUp"]) await page("Input.dispatchKeyEvent", { type, key: c, ...(type === "keyDown" && { text: c }) });
+    for (const c of word) for (const type of ["keyDown", "keyUp"]) await tab("Input.dispatchKeyEvent", { type, key: c, ...(type === "keyDown" && { text: c }) });
     await sleep(1000); // the results glide to their places
     const at = await until(3, () => look(`result(${JSON.stringify(want.title)})`));
     if (!at) faults.push(`the search doesn't find "${want.title}"`);
     else {
-      for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await page("Input.dispatchMouseEvent", { type, ...at, ...(type !== "mouseMoved" && { button: "left", clickCount: 1 }) });
+      for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await tab("Input.dispatchMouseEvent", { type, ...at, ...(type !== "mouseMoved" && { button: "left", clickCount: 1 }) });
       const card = await until(3, () => look("card()")) || "";
       if (!card.includes(want.title) || card.length < want.title.length + 20) faults.push(`the card "${want.title}" doesn't open or is empty`);
     }

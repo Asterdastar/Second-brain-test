@@ -1,50 +1,47 @@
 # Second brain
 
-Mapa pojmů ze školních zápisků: <https://asterdastar.github.io/Second-brain-test/>
+Zápisky píšeš v Obsidianu jako dosud. AI z nich vytáhne pojmy a skript z nich udělá mapu: soubor, který otevřeš dvojklikem. Do `Škola/` ani do kreseb nikdo nezapisuje.
 
-Zápisky píšeš v Obsidianu jako dosud. AI z nich vytáhne pojmy, skript je uloží do složky webu a ty je pošleš na GitHub. Do `Škola/` ani do kreseb nikdo nezapisuje.
+Ukázka s cizími daty: <https://asterdastar.github.io/Second-brain-test/>
 
-## Než začneš
+## Co je soukromé
 
-- **Zkopíruj celý vault jinam** (jiný disk, Google Drive). Zápisky a kresby jinou zálohu nemají.
-- **Všechno v tomhle repozitáři vidí každý**, i to, co web neukazuje. Půjdou sem jen pojmy. U každého je napsané, ze kterého zápisku je, takže jsou vidět i názvy zápisků.
-- **S prvním vlastním pojmem zmizí z mapy 250 ukázkových.** Zůstanou v `data.json`.
+- **Pojmy, kresby i mapa zůstávají v tvém počítači.** Na GitHub nic neposíláš, je tam jen nástroj a ukázka.
+- **Text zápisků vidí Google**, když spustíš `/ingest`, a text pojmů při `/ask`. Bez toho AI nefunguje.
+- Mapa si z internetu bere jen písma, vzorce a model pro hledání. Tvůj text nikam neposílá.
+- **Zkopíruj celý vault jinam** (jiný disk). Zápisky a kresby jinou zálohu nemají.
 
 ## Instalace (jednou, Windows)
 
-1. Nainstaluj Python, Git a Antigravity CLI. V PowerShellu spusť po jednom:
+1. Nainstaluj Python a Antigravity CLI. V PowerShellu spusť po jednom:
    ```powershell
    winget install 9NQ7512CXL7T -e
    ```
    ```powershell
-   winget install --id Git.Git -e --source winget
-   ```
-   ```powershell
    irm https://antigravity.google/cli/install.ps1 | iex
    ```
-   Pak otevři nové okno PowerShellu. `python --version`, `git --version` a `agy --version` mají vypsat čísla.
-2. Nainstaluj [GitHub Desktop](https://desktop.github.com), přihlas se, v nastavení (**Settings, Git**) vyplň jméno a e-mail (budou veřejné, vyber adresu s `noreply`) a naklonuj tenhle repozitář **mimo vault**, třeba do `C:\web\Second-brain-test`. Tomu se dál říká složka webu. Pojmy v ní neupravuj, přepíšou se. Uprav je ve vaultu.
-3. Ze složky webu zkopíruj do vaultu:
+   Pak otevři nové okno PowerShellu. `python --version` a `agy --version` mají vypsat čísla.
+2. Na GitHubu dej **Code, Download ZIP**, rozbal ho mimo vault a zkopíruj do vaultu:
 
    | Odkud | Kam |
    |---|---|
    | `obsidian/GEMINI.md` | hned do vaultu, vedle `Škola/` |
    | `obsidian/.agents/` | taky hned do vaultu |
    | `obsidian/scripts/` | `secondbrain/scripts/` |
+   | `index.html` | taky do `secondbrain/scripts/` |
 
-4. Ve vaultu uprav `secondbrain/scripts/config.json`:
-   - `slozka`: začni jedním předmětem, nejlíp tím, ze kterého píšeš nejdřív, třeba `"Škola/Biologie"`. Další přidáš později.
-   - `web`: celá cesta ke složce webu s lomítky `/`, třeba `"C:/web/Second-brain-test"`.
-5. Nastav, co AI smí: [obsidian/antigravity/README.md](obsidian/antigravity/README.md). Tenhle krok nevynechávej.
-6. Na GitHubu v repozitáři otevři **Settings, Pages** a u **Source** vyber **GitHub Actions**. Bez toho se web zveřejní i rozbitý.
+3. V `secondbrain/scripts/config.json` napiš do `slozka` jeden předmět, nejlíp ten, ze kterého píšeš nejdřív, třeba `"Škola/Biologie"`. Další přidáš později.
+4. Nastav, co AI smí: [obsidian/antigravity/README.md](obsidian/antigravity/README.md). Tenhle krok nevynechávej.
+5. V Obsidianu v nastavení Excalidraw zapni **Auto-export SVG** a **Keep the .SVG and/or .PNG filenames in sync with the drawing file**. **Export both dark- and light-themed image** nech vypnuté. Mapa pak ukazuje celou kresbu i s tím, co do ní dokreslíš. Starší kresby otevři a něco v nich změň, jinak se neexportují.
 
-## Každý den
+**Máš ve vaultu starší verzi?** Udělej kroky 2 až 5 znovu. `config.json` se přitom přepíše, tak v něm `slozka` nastav znovu. `settings.json` nahraď celý: řádek `"ask": ["command(*)"]` v něm nesmí zůstat. Naklonovanou složku webu už nepotřebuješ. Můžou v ní být tvoje pojmy, tak z ní nic neposílej (**Push**).
 
-1. Dopiš zápisek.
-2. Otevři PowerShell ve složce vaultu, napiš `agy` a v něm `/ingest`. Vezme nejvýš pět zápisků. Když napíše, že něco zbývá, spusť ho znovu. Nové pojmy si projdi, AI občas něco vynechá. Když dlouho stojí, Google zrovna nemá volnou kapacitu, počkej.
-3. Otevři GitHub Desktop, podívej se, co odchází, a dej **Push origin**. GitHub web nejdřív vyzkouší a změní ho během pár minut. Když je rozbitý, nechá starý a u repozitáře v záložce **Actions** svítí červená.
+## Když něco přidáš
 
-Limit šetří menší model: v agy napiš `/model` a vyber nějaký s **Low**. Na zkoušce stačil, tři nebo čtyři zápisky vzaly 2 až 4 % týdenního limitu (na jiném účtu to může být jinak).
+1. Otevři PowerShell ve složce vaultu, napiš `agy` a v něm `/ingest`. Vezme jen to, co přibylo nebo se změnilo od posledně, i když jsi jen připsal kus do starého zápisku. Dlouhé zápisky bere po jednom. Když napíše, že něco zbývá, zavři agy, otevři ho znovu a pokračuj dalším `/ingest`.
+2. Otevři `secondbrain/mapa.html` (nebo ji obnov klávesou F5). Nové pojmy si projdi, AI občas něco vynechá.
+
+Změnu v kresbě, která už v mapě je, ukáže mapa sama, bez `/ingest`. AI se ale do kreseb nedívá: co je jen v kresbě, nebude v pojmech ani v odpovědích `/ask`. Když agy dlouho stojí, Google zrovna nemá volnou kapacitu, počkej. Limit šetří menší model: v agy napiš `/model` a vyber **Gemini Helium (Low)**. I s ním vzal na zkoušce jeden zápisek s 20 000 znaky (40 pojmů) asi 8 % týdenního limitu, předmět s 12 takovými tedy zabere zhruba týden. Začni těmi, ze kterých píšeš nejdřív.
 
 | Příkaz | Co udělá |
 |---|---|
@@ -52,22 +49,12 @@ Limit šetří menší model: v agy napiš `/model` a vyber nějaký s **Low**. 
 | `/ask otázka` | odpoví z pojmů, nic nezapisuje |
 | `/resolve` | projde s tebou rozpory mezi zápisky |
 
-Kolik toho čeká, zjistíš bez AI: `python secondbrain/scripts/brain.py scan`
-
-## Kresby na webu
-
-Na začátku jsou vypnuté. Zapni je, jen když smí být veřejné:
-
-1. V Obsidianu v nastavení Excalidraw zapni **Auto-export SVG** a **Keep the .SVG and/or .PNG filenames in sync with the drawing file**. **Export both dark- and light-themed image** nech vypnuté.
-2. V `config.json` změň `"kresby": false` na `true`.
-3. Starší kresby otevři a něco v nich změň, jinak se neexportují.
-
-Web ukáže jen kresby vložené v pojmech, vždycky v podobě z posledního `/ingest`.
+Bez AI: `python secondbrain/scripts/brain.py scan` řekne, co čeká, a `python secondbrain/scripts/brain.py finish` udělá mapu znovu, třeba když pojem opravíš sám.
 
 ## Když se něco pokazí
 
-- **„Web: neuloženo“**: za tím je důvod. Ve složce webu se nic nezměnilo.
-- **AI pojem pokazila**: v GitHub Desktop v záložce **History** klikni pravým na poslední změnu a dej **Revert Changes in Commit**. Pak zkopíruj opravený soubor ze složky webu (`secondbrain/pojmy/`) do stejné složky ve vaultu.
-- **Ven šlo něco soukromého**: hned přepni repozitář na soukromý (GitHub, Settings, General, úplně dole). Další commit to z historie nesmaže.
+- **AI pojem pokazila**: v `secondbrain/zalohy/` je zip se stavem před každým `/ingest` a `/resolve` a po nich, posledních 30. Otevři ten z doby před chybou, přetáhni pojem zpátky do `secondbrain/pojmy/` a `state.json` do `secondbrain/index/`. Další `/ingest` pak ty zápisky vezme znovu. Je to jen krok zpět, ne záloha: když odejde disk, odejde i tohle.
+- **„Mapa: neuloženo“**: za tím je důvod. Stará mapa zůstala.
+- **Obrázek v mapě chybí nebo je starý**: `/ingest` napíše který. Otevři kresbu v Obsidianu, něco v ní změň a spusť `finish`.
 
 Jak vypadá soubor s pojmem: [format-pojmu.md](obsidian/.agents/skills/ingest/references/format-pojmu.md). Na Linuxu piš `python3` místo `python`.

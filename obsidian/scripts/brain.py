@@ -2,35 +2,36 @@
 """brain.py - the part of the second brain that costs no AI tokens. Python 3.10+, nothing to install.
 Lives in Vault/secondbrain/scripts/ next to config.json (the list of source folders).
 
-    python secondbrain/scripts/brain.py scan [--limit N]   what is new or changed; N at once (5), 0 = all
+    python secondbrain/scripts/brain.py scan [--limit N]   what is new or changed; N at once (5, about 25,000 characters), 0 = all
     python secondbrain/scripts/brain.py done ID ...        marks notes from the last scan as processed
     python secondbrain/scripts/brain.py find WORD ...      concepts with any of the words, beginnings are enough
-    python secondbrain/scripts/brain.py index              writes pojmy.tsv and manifest.json
+    python secondbrain/scripts/brain.py index              writes pojmy.tsv
     python secondbrain/scripts/brain.py check              reports broken concepts, repairs nothing
-    python secondbrain/scripts/brain.py finish [ID ...]    done + index + check + commit in the public folder, no push
+    python secondbrain/scripts/brain.py finish [ID ...]    done + index + check + the map
 
 --json prints one short line with "prikaz", "kod" and these (empty lists are left out):
     scan    "pocty": {"presunuta", "smazana", "zmenena", "nova", "beze_zmeny", "vynechano"}, then for the first
-            four a list of {"id", "cesta", "znaku", "puvodni", "pojmy"} (pojmy = concept files that link to it),
+            four a list of {"id", "cesta", "znaku", "radku", "radky", "puvodni", "pojmy"} (radky = only these lines
+            are new, [] = something was only deleted; pojmy = concept files that link to it, or to these parts),
             "ceka": {"zapisku", "znaku"} for what did not fit under the limit, "necitelne": [path],
             "kresby": [path] of the Excalidraw drawings left out (the first 10, then "a další: N")
     done    "oznaceno": number, "nezname": [id]
     find    "nalezeno": number, "pojmy": ["ATP.md: definition"] (the first 30, those with the word in the name first)
     index   "pojmu": number
     check   "pojmu", "nalezu", "nalezy": [{"kde": "ATP.md:9", "text"}] (the first 20)
-    finish  like done (with IDs) and check, and "web": {"ulozeno": true} or {"ulozeno": false, "duvod"}; "upozorneni": ["ATP.md: ubylo
-            5 řádků", "ADP.md: zmizel z vaultu"]; a person should look at them, it is nothing to repair
+    finish  like done (with IDs) and check, "chybi": ["Buňka.md: Korek"] = headings and lines of the notes that
+            did not get into any concept,
+            "mapa": {"ulozeno": true} or {"ulozeno": false, "duvod"}; "upozorneni":
+            ["ATP.md: ubylo 5 řádků"]; a person should look at them, it is nothing for the AI to repair
 Exit code ("kod"): 0 fine, 1 finished but something needs attention, 2 stopped, the reason is in "chyba".
 
-In the vault it writes only into secondbrain/index/: scan.json (last scan), state.json ({note: SHA-256} of processed
-notes), pojmy.tsv (header, then name, aliases, predmet, definice, soubor) and manifest.json (["ATP.md", ...]).
-The source folders are only read. Hashes ignore BOM and CRLF, so moving to Linux changes nothing.
+It writes only into secondbrain/: index/scan.json (last scan), index/state.json (processed notes: hash of the note and of its parts),
+index/pojmy.tsv (header, then name, aliases, predmet, definice, soubor), mapa.html and zalohy/. Everything else in the
+vault is only read. Hashes ignore BOM and CRLF, so moving to Linux changes nothing. Nothing goes to the internet.
 
-PUBLIC FOLDER: config.json "web" is the full path of the cloned website, outside the vault ("" = not used yet).
-finish makes its secondbrain/pojmy/*.md and secondbrain/index/manifest.json the same as in the vault, and with
-"kresby": true also _DATA/Attachments/X.svg of every ![[X]] in a concept. Nothing else goes out, nothing else over
-there is touched, and when anything is odd, nothing changes there at all. The history of that clone is the undo.
-A file without status ok or conflict stops it, and so does a vault that lost most of the published concepts.
+mapa.html is scripts/index.html with the text of all concepts inside. Pictures are linked, not copied: ![[X]] shows
+X.svg (or X.png), which Excalidraw exports beside the drawing, wherever it lies in the vault.
+zalohy/DATE TIME.zip is the undo: the concepts before and after each run when they changed, the last 30.
 
 CONCEPT FILE secondbrain/pojmy/<name>.md, read by read_concept() and nowhere else:
     ---
@@ -53,23 +54,27 @@ or reported: ![[anything]], [[file.pdf]], a line [[název]] with "#vložit ..." 
 """
 import argparse
 import hashlib
+import io
 import json
 import os
 import re
-import subprocess
 import sys
-import tempfile
 import time
 import unicodedata
+import zipfile
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import quote
 
 DRAWING = re.compile(rb"\A(\xef\xbb\xbf)?---\r?\n((?!---).*\n)*?excalidraw-plugin\s*:")
 LINK = re.compile(r"(!?)\[\[(.+?)\]\]")
 BULLET = re.compile(r"(?:[-*+]|\d+[.)])\s+")
 TEMPORARY = ".brain.tmp"
-PUBLIC_FOLDERS = ("secondbrain", "secondbrain/pojmy", "secondbrain/index", "_DATA", "_DATA/Attachments")
-PUBLIC_FILE = re.compile(r"secondbrain/(pojmy/(?!\.)[^/]+\.md|index/manifest\.json)|_DATA/Attachments/(?!\.)[^/]+\.svg")
+COPY = re.compile(r"\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d\.zip")
+AT_ONCE = 25000         # characters of notes in one scan; a longer note goes alone
+PICTURES = (".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp")
+PLACE = '<script type="application/json" id="vaultData"></script>'
 
 
 class Stop(Exception):
@@ -116,10 +121,9 @@ def find_vault(script):
     try:
         config = json.loads((scripts / "config.json").read_text(encoding="utf-8-sig"))
         folders = [source["slozka"].replace("\\", "/").strip("/") for source in config["zdroje"]]
-        vault.web, vault.drawings = str(config.get("web") or ""), config.get("kresby") is True
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         raise Stop('config.json chybí nebo je poškozený. Má vypadat takto: '
-                   '{"zdroje": [{"nazev": "Škola", "slozka": "Škola"}], "web": "", "kresby": false}, v cestách s /')
+                   '{"zdroje": [{"nazev": "Škola", "slozka": "Škola"}]}, v cestách s /')
     if not folders:
         raise Stop("config.json: v „zdroje“ není žádná složka se zápisky.")
     for folder in folders:
@@ -151,11 +155,12 @@ def put(target, data):
         raise Stop(f"{target.name} nejde zapsat ({e.strerror}). Původní soubor zůstal, zkus to znovu.")
 
 
-def write(vault, name, text):
-    """The only place that writes in the vault, and only into secondbrain/index/."""
-    if leads_away(vault.root, vault.index):
-        raise Stop("Složka secondbrain/index je jen odkaz jinam. Tam brain.py nezapisuje.")
-    put(vault.index / name, text.encode("utf-8", "replace"))
+def write(vault, name, data):
+    """The only place that writes in the vault: name is mapa.html, zalohy/... or index/... in secondbrain/."""
+    target = vault.index.parent / name
+    if leads_away(vault.root, target.parent):
+        raise Stop(f"Složka {target.parent.name} v secondbrain je jen odkaz jinam. Tam brain.py nezapisuje.")
+    put(target, data if isinstance(data, bytes) else data.encode("utf-8", "replace"))
 
 
 def load(vault, name):
@@ -165,7 +170,7 @@ def load(vault, name):
         return {}
     except ValueError:
         data = None
-    if isinstance(data, dict):
+    if isinstance(data, dict) and (name != "state.json" or all(isinstance(sha, str) for sha in data.values())):
         return data
     raise Stop(f"secondbrain/index/{name} je poškozený, nechal jsem ho být. Vrať ho ze zálohy, "
                "nebo ho smaž (bez state.json se všechny zápisky projdou znovu).")
@@ -325,7 +330,33 @@ def is_empty_folder_note(path, data):
     return fold(name[:-3]) == fold(folder) and not "".join(lines[end + 1 if has_header else 0:]).strip()
 
 
+def bare(text):
+    """A heading as a link may write it: letters and digits only, without accents."""
+    return "".join(c for c in unicodedata.normalize("NFD", text.casefold()) if c.isalnum())
+
+
+def sections(data):
+    """The note cut at its headings: [(first line, last line, headings from the top one down, hash, does it say anything)]."""
+    lines = nfc(plain(data).decode("utf-8", "replace")).rstrip("\n").split("\n")
+    body, start = visible(lines), 0
+    if lines[0].strip() == "---":
+        start = next((i + 1 for i, line in enumerate(lines[1:], 1) if line.strip() == "---"), 0)
+    marks = {i: m for i in range(start, len(lines)) if (m := re.match(r"(#{1,6})\s+(.*?)[\s#]*$", body[i]))}
+    out, path, cuts = [], [], sorted({0, *marks, len(lines)})
+    for first, end in zip(cuts, cuts[1:]):
+        if first in marks:
+            level = len(marks[first][1])
+            path = [(n, title) for n, title in path if n < level] + [(level, marks[first][2])]
+        text = "\n".join(line.rstrip() for line in lines[first:end]).strip()
+        own = "\n".join([*(title for _, title in path[:-1]), text])      # the same text under another heading is new
+        says = re.search(r"\w", re.sub(r"!?\[\[.*?\]\]|<[^>]*>|(?m:^\w+=\S*$)|#vložit.*|`{3,}.*", "", "\n".join(lines[max(first + (first in marks), start):end])))
+        out.append((first + 1, end, [title for _, title in path], hashlib.sha256(own.encode()).hexdigest()[:8], bool(says)))
+    return out
+
+
 def scan(vault, limit):
+    load_concepts(vault)        # stops here when one cannot be read
+    backup(vault)       # as it was before the AI starts
     state = load(vault, "state.json")
     new, changed, seen, unread, drawings, same, skipped = {}, {}, set(), [], [], 0, 0
     for path in source_notes(vault):
@@ -344,18 +375,29 @@ def scan(vault, limit):
             drawings += [path] if data is None else []
             continue
         sha = hashlib.sha256(plain(data)).hexdigest()
-        if state.get(key) == sha:
+        if state.get(key, "").split(" ")[0] == sha:
             same += 1
         else:
-            size = len(data.decode("utf-8", "replace"))
-            (changed if key in state else new)[key] = {"cesta": path, "znaku": size, "sha": sha}
+            parts, known = sections(data), state.get(key, "").split(" ")[1:]
+            fresh = [part for part in parts if part[3] not in known]
+            note = {"cesta": path, "znaku": len(data.decode("utf-8", "replace")), "radku": parts[-1][1], "sha": sha,
+                    "casti": " ".join([sha, *(part[3] for part in parts)]), "nadpisy": [p[2] for p in fresh if p[4]], "useky": [[p[0], p[1], p[2]] for p in fresh],
+                    "dvakrat": sorted(t for t, n in Counter(bare(p[2][-1]) for p in parts if p[2]).items() if n > 1)}
+            if len(fresh) < len(parts):         # an old note: only what is new in it
+                lines, spans = plain(data).decode("utf-8", "replace").split("\n"), []
+                for first, last, *_ in fresh:
+                    spans[-1:] = [(spans[-1][0], last)] if spans and spans[-1][1] + 1 == first else [*spans[-1:], (first, last)]
+                note["radky"] = [f"{first}-{last}" for first, last in spans]
+                note["znaku"] = sum(len("\n".join(lines[first - 1:last])) for first, last in spans)
+            (changed if key in state else new)[key] = note
     folders = tuple(nfc(s) + "/" for s in vault.sources)
     gone = {key: sha for key, sha in state.items() if key not in seen and key.startswith(folders)}
     moved, deleted = {}, {}
-    for old, sha in gone.items():
+    for old, sha in ((old, sha.split(" ")[0]) for old, sha in gone.items()):
         twins = [key for key in new if new[key]["sha"] == sha]
-        if len(twins) == 1 and list(gone.values()).count(sha) == 1 and new[twins[0]]["znaku"]:
-            moved[twins[0]] = {"cesta": new.pop(twins[0])["cesta"], "puvodni": old, "sha": sha}
+        if len(twins) == 1 and [s.split(" ")[0] for s in gone.values()].count(sha) == 1 and new[twins[0]]["znaku"]:
+            twin = new.pop(twins[0])
+            moved[twins[0]] = {"cesta": twin["cesta"], "puvodni": old, "sha": sha, "casti": twin["casti"]}
         else:
             deleted[old] = {"cesta": old, "sha": None}
 
@@ -366,22 +408,29 @@ def scan(vault, limit):
     data = {"pocty": {**{k: len(v) for k, v in kinds.items()}, "beze_zmeny": same, "vynechano": skipped}}
     text = ["Nové: {nova}   změněné: {zmenena}   přesunuté: {presunuta}   smazané: {smazana}   "
             "beze změny: {beze_zmeny}".format(**data["pocty"])]
-    saved, waiting = {}, []
+    saved, waiting, total = {}, [], 0
     for kind, notes in kinds.items():
         for key, note in notes.items():
             sha = note.pop("sha")
             ident = hashlib.sha256(f"{kind}|{key}|{sha}".encode("utf-8", "replace")).hexdigest()[:10]
-            saved[ident] = {"cesta": key, "puvodni": note.get("puvodni"), "sha": sha}
-            if limit and len(saved) > limit:
-                waiting.append(note.get("znaku", 0))
+            headings, twice, size = note.pop("nadpisy", []), note.pop("dvakrat", []), note.get("znaku", 0)
+            parts = note.pop("useky", [])
+            saved[ident] = {"cesta": key, "puvodni": note.get("puvodni"), "sha": note.pop("casti", None),
+                            "nadpisy": headings, "dvakrat": twice, "useky": parts}
+            if limit and (len(saved) - len(waiting) > limit or total and total + size > AT_ONCE):
+                waiting.append(size)
                 continue
+            total += size
             if kind != "nova":
                 link = "[[" + fold(note.get("puvodni") or key)[:-3]
                 links = tuple(link + end for end in ("#", "|", "\\|", "]]"))
+                if "radky" in note:             # only concepts from the changed parts, "" = a link to the whole note
+                    links = tuple(link + "#" * bool(t) + t + end for t in {fold(t) for p in headings for t in p} | {""}
+                                  for end in ("|", "\\|", "]]"))
                 note["pojmy"] = sorted(f for f, t in texts.items() if any(x in t for x in links))
             data.setdefault(kind, []).append({"id": ident, **note})
             text.append(f"  {ident}  {kind}  {note['cesta']}")
-    write(vault, "scan.json", json.dumps(saved, ensure_ascii=False, indent=0) + "\n")
+    write(vault, "index/scan.json", json.dumps(saved, ensure_ascii=False, indent=0) + "\n")
     if waiting:
         data["ceka"] = {"zapisku": len(waiting), "znaku": sum(waiting)}
         text.append(f"Na příště čeká: {len(waiting)} (asi {sum(waiting)} znaků)")
@@ -403,23 +452,18 @@ def done(vault, idents):
         if note["sha"]:
             state[note["cesta"]] = note["sha"]
     if marked:
-        write(vault, "state.json", json.dumps(dict(sorted(state.items())), ensure_ascii=False, indent=0) + "\n")
+        write(vault, "index/state.json", json.dumps(dict(sorted(state.items())), ensure_ascii=False, indent=0) + "\n")
     text = [f"Označeno jako zpracované: {len(marked)}"]
     if unknown:
         text.append(f"Poslední scan nezná: {', '.join(unknown)}. Spusť scan znovu.")
     return (1 if unknown else 0), {"oznaceno": len(marked), **({"nezname": unknown} if unknown else {})}, text
 
 
-def manifest(names):
-    return json.dumps(sorted(names), ensure_ascii=False, indent=0) + "\n"
-
-
 def index(vault):
     concepts = load_concepts(vault)
     rows = [["name", "aliases", "predmet", "definice", "soubor"]]
     rows += [[c.name, " | ".join(c.aliases), " | ".join(c.subjects), c.definition, c.file] for c in concepts]
-    write(vault, "pojmy.tsv", "".join("\t".join(map(one_line, row)) + "\n" for row in rows))
-    write(vault, "manifest.json", manifest(c.file for c in concepts))
+    write(vault, "index/pojmy.tsv", "".join("\t".join(map(one_line, row)) + "\n" for row in rows))
     return 0, {"pojmu": len(concepts)}, [f"Přehled pojmů: {len(concepts)}"]
 
 
@@ -473,157 +517,144 @@ def check(vault):
     return (1 if found else 0), data, [f"Nálezů v pojmech: {len(found)}"] + [f"  {where}  {text}" for where, text in found]
 
 
-# ---------------------------------------------------------------- the public folder
+# ---------------------------------------------------------------- the copies and the map
 
-def git(web, *args, names=(), index=None, ok=(0,), why="Git to odmítl: {}"):
-    """Output of Git run in the public folder. No time limit: a killed Git leaves its lock behind."""
-    env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
-    env.update(LC_ALL="C", GIT_TERMINAL_PROMPT="0", **({"GIT_INDEX_FILE": index} if index else {}))
-    command = ["git"]
-    for setting in ("safecrlf=false", "autocrlf=false", "ignorecase=false", "longpaths=true", "hooksPath=/dev/null"):
-        command += ["-c", "core." + setting]
+def backup(vault):
+    """The undo: a new zip of the concepts whenever they differ from the last one, 30 are kept. Returns what the last one held."""
+    folder = vault.index.parent / "zalohy"
+    now = {f"pojmy/{p.name}": p.read_bytes() for p in vault.concepts.glob("[!.]*.md") if p.is_file()}
+    now |= {f"index/{name}": (vault.index / name).read_bytes() for name in ("konflikty.md", "state.json")
+            if now and (vault.index / name).is_file()}
+    copies, last = sorted(p for p in folder.glob("*.zip") if COPY.fullmatch(p.name)), {}
+    if copies:
+        try:
+            with zipfile.ZipFile(copies[-1]) as z:
+                last = {name: z.read(name) for name in z.namelist()}
+        except Exception:                           # zipfile knows many ways to say that a file is damaged
+            pass                                    # a damaged copy stays and a good one is made
+    if now and now != last:
+        memory = io.BytesIO()
+        with zipfile.ZipFile(memory, "w", zipfile.ZIP_DEFLATED) as z:
+            for name, data in now.items():
+                z.writestr(name, data)
+        while (folder / f"{time.strftime('%Y-%m-%d %H.%M.%S')}.zip").exists():
+            time.sleep(0.1)
+        write(vault, f"zalohy/{time.strftime('%Y-%m-%d %H.%M.%S')}.zip", memory.getvalue())
+        for old in copies[:-29]:
+            old.unlink(missing_ok=True)
+    return last
+
+
+def find_pictures(vault, concepts):
+    """({embed as it is written: path in the vault}, notices). Looks at names only, as Obsidian does, in the whole vault."""
+    there, pictures, notices = {}, {}, []       # there: {file name: [paths]}
+    for folder, folders, files in os.walk(vault.root):
+        folders[:] = sorted(f for f in folders if not f.startswith(".") and Path(folder, f) != vault.index.parent)
+        for name in files:
+            if name.lower().endswith((*PICTURES, ".md")):
+                there.setdefault(fold(name), []).append(Path(folder, name).relative_to(vault.root).as_posix())
+    for c, embed in ((c, embed) for c in concepts for embed in c.embeds):
+        forms = [re.sub(r"\.md$", "", e.strip().strip("/"), flags=re.I) for e in (embed, re.sub(r"#[^#]*$", "", embed))]
+        found, exact = [], []
+        for name in (n for f in forms for n in ([f] if f.lower().endswith(PICTURES) else [f + ".svg", f + ".png"])):
+            name = fold(name)                   # "Bio/x.svg" is only an x.svg in a folder Bio
+            found = found or [p for p in there.get(name.split("/")[-1], []) if ("/" + fold(p)).endswith("/" + name)]
+            exact = exact or [p for p in found if fold(p) == name]
+        if not found:
+            notices.append(f"{c.file}: ![[{embed}]] v mapě chybí, nemá obrázek")
+            continue
+        path = min(exact or found, key=lambda p: (not p.startswith("_DATA/"), p.count("/"), p))
+        pictures[nfc(embed)] = path
+        if len(found) > 1 and not exact:
+            notices.append(f"{c.file}: obrázků ![[{embed}]] je ve vaultu víc, v mapě je {path}")
+        drawing = path.rsplit(".", 1)[0] + ".md"
+        if drawing in there.get(fold(drawing.split("/")[-1]), []):
+            if (vault.root / drawing).stat().st_mtime > (vault.root / path).stat().st_mtime + 60:
+                notices.append(f"{c.file}: ![[{embed}]] je v mapě ve starší podobě, než je kresba")
+    return pictures, notices
+
+
+def make_map(vault, last):
+    """secondbrain/mapa.html = the website with all concepts inside, opened by a double click. Pictures stay where they are."""
+    concepts = load_concepts(vault)
+    kept = {f"pojmy/{c.file}": c.data for c in concepts}
+    old = {name: data for name, data in last.items() if name.startswith("pojmy/")}
+    notices = [f"{name[6:]}: zmizel, je v poslední záloze" for name in old if name not in kept]
+    notices += [f"{name[6:]}: ubylo {fewer} řádků" for name, data in old.items()
+                if name in kept and (fewer := data.count(b"\n") - kept[name].count(b"\n")) > 0]
+    pictures, more = find_pictures(vault, concepts)
+    notices = {"upozorneni": first_ten(notices + more)} if notices or more else {}
+    text = [f"Upozornění, zkontroluj: {n}" for n in notices.get("upozorneni", [])]
     try:
-        run = subprocess.run([*command, *args], cwd=str(web).removeprefix("\\\\?\\"), env=env, capture_output=True,
-                             input="".join(name + "\0" for name in names).encode("utf-8"))
-    except FileNotFoundError:
-        raise Stop("Git není nainstalovaný")
-    if run.returncode not in ok:
-        raise Stop(why.format((run.stdout + run.stderr).decode("utf-8", "replace").strip()[-300:]))
-    return run.stdout.decode("utf-8", "replace")
+        if not concepts:
+            raise Stop("zatím nejsou žádné pojmy")
+        try:
+            page = (vault.index.parent / "scripts/index.html").read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            raise Stop("chybí secondbrain/scripts/index.html, zkopíruj ho tam z repozitáře")
+        if page.count(PLACE) != 1:
+            raise Stop("secondbrain/scripts/index.html je z jiné verze než brain.py, zkopíruj tam oba znovu")
+        data = {"pojmy": {nfc(c.file): plain(c.data).decode("utf-8") for c in concepts},
+                "obrazky": {embed: "../" + quote(path) for embed, path in pictures.items()}}
+        data = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")       # </script> in a note stays a text
+        write(vault, "mapa.html", page.replace(PLACE, PLACE.replace("></", f">{data}</")))
+    except Stop as e:
+        return 1 if concepts else 0, {"mapa": {"ulozeno": False, "duvod": str(e)}, **notices}, [f"Mapa: neuloženo, {e}"] + text
+    return 0, {"mapa": {"ulozeno": True}, **notices}, ["Mapa: secondbrain/mapa.html"] + text
 
 
-def to_publish(vault):
-    """{path: bytes} of everything that goes out."""
-    if leads_away(vault.root, vault.concepts):
-        raise Stop("složka secondbrain/pojmy je jen odkaz jinam")
-    for path in vault.concepts.glob("*"):       # names with a dot are of plugins (.space) and never go out
-        fits = path.suffix == ".md" and path.is_file() and not leads_away(vault.root, path)
-        if not fits and not path.name.startswith("."):
-            raise Stop(f"secondbrain/pojmy/{path.name} tam nepatří, smí tam být jen soubory .md")
-    concepts, drawings, exported = load_concepts(vault), [], {}
-    if vault.drawings:
-        folder = vault.root / "_DATA/Attachments"
-        found = [p for p in folder.glob("[!.]*.svg") if p.is_file() and not leads_away(folder, p)]
-        exported = {**{fold(p.name): p for p in found}, **{nfc(p.name): p for p in found}}
-    for file, embed in ((c.file, e) for c in concepts for e in c.embeds if exported):
-        for name in (embed, re.sub(r"#[^#]*$", "", embed).strip()):     # the website tries the same two
-            name = re.sub(r"\.md$", "", name.removeprefix("_DATA/Attachments/"), flags=re.I) + ".svg"
-            if source := exported.get(name) or exported.get(fold(name)):
-                drawings.append((f"_DATA/Attachments/{name}", source.read_bytes(), file))
-                break
-    files, seen = {}, {}
-    for path, data, file in [(f"secondbrain/pojmy/{nfc(c.file)}", c.data, c.file) for c in concepts] + drawings:
-        path2, file2 = seen.setdefault(fold(path), (path, file))
-        if path != path2 or file != file2 and path.endswith(".md"):
-            raise Stop(f"{path2} (pojem {file2}) a {path} (pojem {file}) se liší jen velikostí písmen nebo zápisem "
-                       "háčků, napiš to všude stejně")
-        files[path] = data
-    for c in concepts:
-        if c.odd or c.empty:
-            raise Stop(f"secondbrain/pojmy/{c.file} {c.odd or 'je prázdný'}, oprav ho nebo ho dej jinam")
-    names = manifest(nfc(c.file) for c in concepts)
-    return {**files, "secondbrain/index/manifest.json": names.encode("utf-8")}
+def words(text):
+    """The first five letters of longer words, and numbers: enough to see whether a sentence is there in other words."""
+    plain_text = "".join(c for c in unicodedata.normalize("NFD", text.casefold()) if not unicodedata.combining(c))
+    return {w[:5] for w in re.findall(r"[^\W_]+", plain_text) if len(w) > 3 or w.isdigit()}
 
 
-def check_web(vault, web, files):
-    """Stops when the public folder is not what it should be; otherwise our files that Git knows there."""
-    def inside(path, folder):
-        path = Path(os.path.realpath(path))
-        return any(os.path.samefile(p, folder) for p in (path, *path.parents))
-
-    if not os.path.isabs(vault.web) or not web.is_dir():
-        raise Stop(f"složka „{vault.web}“ neexistuje, napiš do config.json celou cestu")
-    private = [p for p in (vault.root, vault.root / "_DATA", *(vault.root / s for s in vault.sources)) if p.exists()]
-    if any(inside(web, p) or inside(p, web) for p in private):
-        raise Stop("veřejná složka nesmí ležet ve vaultu ani vault v ní")
-    if not (web / "index.html").is_file():
-        raise Stop("ve veřejné složce chybí index.html, je to opravdu složka webu?")
-    if git(web, "rev-parse", "--is-inside-work-tree", "--show-prefix", ok=(0, 128)).split() != ["true"]:
-        raise Stop("veřejná složka není klon repozitáře, nebo ji Git odmítá otevřít")
-    heads = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")
-    if (any(git(web, "rev-parse", "-q", "--verify", head, ok=(0, 1)) for head in heads)
-            or not git(web, "symbolic-ref", "-q", "HEAD", ok=(0, 1)) or git(web, "ls-files", "--unmerged")):
-        raise Stop("ve veřejné složce je něco rozdělaného (merge, rebase, stará verze), nejdřív to dokonči")
-    git(web, "var", "GIT_COMMITTER_IDENT", why="Git nezná tvé jméno a e-mail, vyplň je v GitHub Desktop: Settings, Git")
-    lock = web / git(web, "rev-parse", "--git-path", "index.lock").rstrip("\n")
-    if lock.exists():
-        raise Stop("ve veřejné složce právě pracuje jiný Git. Zavři GitHub Desktop a zkus to znovu; když to nepomůže, "
-                   "smaž soubor " + str(lock).removeprefix("\\\\?\\"))
-    listed = git(web, "ls-files", "-z") + git(web, "ls-tree", "-r", "-z", "--name-only", "HEAD", ok=(0, 128))
-    ours = {name for name in listed.split("\0") if fold(name).startswith(("secondbrain/", "_data/"))}
-    if foreign := sorted(name for name in ours if not PUBLIC_FILE.fullmatch(name)):
-        raise Stop(f"{foreign[0]} je uložený v repozitáři webu a nepatří tam, smaž ho tam a ulož to (Commit)")
-    kept = {fold(name) for name in files}
-    known = kept | {fold(name) for name in ours}
-    for folder in filter(lambda f: os.path.lexists(web / f), PUBLIC_FOLDERS):
-        if leads_away(web, web / folder) or not (web / folder).is_dir():
-            raise Stop(f"{folder} ve veřejné složce má být obyčejná složka")
-        for path in (web / folder).iterdir():
-            name = f"{folder}/{path.name}"
-            fits = PUBLIC_FILE.fullmatch(name) and fold(name) in known and path.is_file() and not leads_away(web, path)
-            if not fits and name not in PUBLIC_FOLDERS and path.name != TEMPORARY:
-                raise Stop(f"{name} do veřejné složky nepatří, dej ho pryč")
-    published = [fold(name) for name in ours if name.endswith(".md")]
-    lost = len([name for name in published if name not in kept])
-    if lost and len(files) == 1 or lost > 5 and lost * 2 > len(published):
-        raise Stop(f"ve vaultu chybí {lost} z {len(published)} pojmů, které jsou na webu. Vrať je do secondbrain/pojmy ze "
-                   f"zálohy. Jestli mají zmizet, smaž je sám i v {vault.web} a ulož to tam (Commit), pak zkus finish znovu")
-    if ignored := git(web, "check-ignore", "-z", "--no-index", "--stdin", names=files, ok=(0, 1)):
-        first = ignored.split("\0")[0]
-        raise Stop(f"soubor .gitignore ve veřejné složce zakazuje uložit {first}")
-    return ours
-
-
-def publish(vault):
-    """Makes the public folder match the vault and commits exactly our files there."""
-    def no(reason, code=1):
-        return code, {"web": {"ulozeno": False, "duvod": reason}}, [f"Web: neuloženo, {reason}"]
-
-    if not vault.web:
-        return no("veřejná složka není nastavená („web“ v config.json)", 0)
-    try:
-        web, files = full(vault.web), to_publish(vault)
-        gone = check_web(vault, web, files) - set(files)
-        branch, default = (git(web, "symbolic-ref", "-q", ref, ok=(0, 1)).strip().split("/", cut)[-1]
-                           for ref, cut in (("HEAD", 2), ("refs/remotes/origin/HEAD", 3)))
-        for name in (*gone, *(f"{folder}/{TEMPORARY}" for folder in PUBLIC_FOLDERS)):
-            (web / name).unlink(missing_ok=True)
-        for name, data in files.items():
-            if not (web / name).is_file() or (web / name).read_bytes() != data:
-                put(web / name, data)
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-            # Committed from an own index (the last commit + our files), so what the person has staged stays out.
-            own = os.path.join(folder, "index")
-            old = git(web, "rev-parse", "-q", "--verify", "HEAD", ok=(0, 1)).strip()     # "" before the first commit
-            if old:
-                git(web, "read-tree", old, index=own)
-            for index in (None, own):
-                git(web, "update-index", "-z", "--force-remove", "--stdin", names=gone, index=index)
-                git(web, "update-index", "-z", "--add", "--stdin", names=files, index=index)
-            changes = git(web, "diff", "--cached", "--numstat", "-z", "--no-renames", index=own).split("\0")[:-1]
-            if not changes:
-                return no("žádné změny", 0)
-            new = git(web, "commit-tree", git(web, "write-tree", index=own).strip(), *(["-p", old] if old else []),
-                      "-m", "Second brain: aktualizace pojmů").strip()
-            git(web, "update-ref", "-m", "brain.py finish", "HEAD", new, old,       # refuses when HEAD is not old
-                why="ve veřejné složce mezitím přibyl jiný commit, zkus to znovu ({})")
-    except (Stop, OSError, ValueError) as e:
-        return no(str(e))
-    kept, notices = {fold(name) for name in files}, []
-    if branch not in ([default] if default else ["main", "master"]):
-        notices.append(f"uloženo do větve {branch}, web je ve větvi {default or 'main'}")
-    notices += [f"{name.split('/')[-1]}: {'zmizel z vaultu' if name.endswith('.md') else 'kresba smazaná z webu'}"
-                for name in sorted(gone) if fold(name) not in kept]
-    counts = [line.split("\t") for line in changes if line.endswith(".md") and line[0] != "-"]
-    notices += [f"{name.split('/')[-1]}: ubylo {int(lost) - int(added)} řádků" for added, lost, name in counts
-                if int(lost) > int(added) and name not in gone]
-    return 0, {"web": {"ulozeno": True}, **({"upozorneni": first_ten(notices)} if notices else {})}, [
-        "Web: uloženo, zatím jen v tomto počítači"] + [f"Upozornění, zkontroluj: {text}" for text in first_ten(notices)]
+def uncovered(vault, idents):
+    """What of the finished notes did not get into the concepts: headings that no concept links to, and under the others
+    lines whose words are mostly not in the concepts of that note. The AI looks at them once more."""
+    found, missing = load(vault, "scan.json"), []
+    concepts = [(c, [fold(target).replace(".md#", "#") for _, target in c.links]) for c in load_concepts(vault)]
+    links = [link for _, targets in concepts for link in targets]
+    for note in (found[i] for i in idents if i in found and found[i]["sha"] and "useky" in found[i]):
+        stem = fold(note["cesta"])[:-3]
+        names = {bare(part) for start in (stem + "#", stem.split("/")[-1] + "#") for link in links if link.startswith(start)
+                 for part in link[len(start):].split("#")}
+        name, twice, ok = note["cesta"].split("/")[-1], note["dvakrat"], set()
+        if note["nadpisy"] and not names and not any(link in (stem, stem.split("/")[-1], stem + ".md") for link in links):
+            missing.append(name)            # nothing at all, also a note without headings
+            continue
+        for path in note["nadpisy"]:
+            keys = [bare(title) for title in path]
+            ok |= {tuple(path[:i + 1]) for i in range(len(path)) if any(k in names and k not in twice for k in keys[i:])}
+            if keys and keys[-1] in twice and keys[-1] in names and (not keys[:-1] or names & set(keys[:-1])):
+                ok.add(tuple(path))         # "Průběh" is there twice: it counts with its own parent only
+        missing += [f"{name}: {' > '.join(path[-2:] if bare(path[-1]) in twice else path[-1:])}"
+                    for path in note["nadpisy"] if path and tuple(path) not in ok]
+        try:
+            data = plain((vault.root / note["cesta"]).read_bytes())
+        except OSError:
+            continue
+        if hashlib.sha256(data).hexdigest() != note["sha"].split(" ")[0]:
+            continue                        # changed meanwhile, the next scan brings it again
+        own = (stem, stem.split("/")[-1], stem + ".md")
+        there = words("\n".join(c.stem + "\n" + c.data.decode("utf-8") for c, targets in concepts if any(t.split("#")[0] in own or t.startswith(
+            tuple(o + "#" for o in own)) for t in targets)))
+        lines, start = data.decode("utf-8", "replace").split("\n"), 0
+        if lines[0].strip() == "---":
+            start = next((i + 1 for i, line in enumerate(lines[1:], 1) if line.strip() == "---"), 0)
+        for first, last, path in note["useky"]:
+            for line in lines[max(first - 1, start):last] if not path or tuple(path) in ok else []:
+                asked = words(line)
+                if len(asked) > 1 and len(asked & there) * 2 < len(asked) and not re.match(r"\s*(#|```|===|\w+=|<|!?\[\[)", line):
+                    missing.append(f"{name}: {line.strip()[:120]}")
+    missing = missing[:40] + [f"a další: {len(missing) - 40}"] * (len(missing) > 40)
+    return 0, {"chybi": missing} if missing else {}, [f"Není v pojmech: {m}" for m in missing]
 
 
 def finish(vault, idents):
-    steps = [done(vault, idents)] if idents else []
-    steps += [index(vault), check(vault), publish(vault)]
+    load_concepts(vault)        # stops here when one cannot be read, before any note counts as finished
+    steps = [done(vault, idents), uncovered(vault, idents)] if idents else []
+    steps += [index(vault), check(vault), make_map(vault, backup(vault))]
     return max(s[0] for s in steps), {k: v for s in steps for k, v in s[1].items()}, [t for s in steps for t in s[2]]
 
 
@@ -635,7 +666,7 @@ def main():
     for name, run, text in (("scan", scan, "vypíše nové a změněné zápisky"), ("done", done, "označí je jako zpracované"),
                             ("find", find, "najde pojmy podle slov"), ("index", index, "obnoví přehled pojmů"),
                             ("check", check, "najde rozbité pojmy"),
-                            ("finish", finish, "done + index + check + uložení do veřejné složky")):
+                            ("finish", finish, "done + index + check + mapa")):
         command = commands.add_parser(name, help=text)
         command.set_defaults(run=run, given=None)
         command.add_argument("--json", action="store_true", help="krátký výstup pro AI")

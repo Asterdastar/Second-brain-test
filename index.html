@@ -1916,8 +1916,8 @@
       appearance: none;
     }
   </style>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css" crossorigin="anonymous">
-  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js" crossorigin="anonymous" onload="window.__onKatexReady && window.__onKatexReady()"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.47/dist/katex.min.css" integrity="sha384-nH0MfJ44wi1dd7w6jinlyBgljjS8EJAh2JBoRad8a3VDw2K69vfaaqm4WnR+gXtA" crossorigin="anonymous">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.47/dist/katex.min.js" integrity="sha384-CwjPRVHTvLiMBFjEoij+QZViMV5rhTOIp7CJzl24JEqpRDA1sJFHVXXLURktbYYp" crossorigin="anonymous" onload="window.__onKatexReady && window.__onKatexReady()"></script>
 </head>
 <body>
   <!-- LAYER 1: Edges & Dimmed Non-Matching Dots -->
@@ -2037,13 +2037,15 @@
     </section>
   </div>
 
+  <!-- brain.py puts the concepts of the vault in here and saves the page as secondbrain/mapa.html -->
+  <script type="application/json" id="vaultData"></script>
   <script>
     "use strict";
 
     /* =====================================================================
        Local Semantic Search Constants (Transformers.js + Multilingual E5 Small)
        ===================================================================== */
-    const AI_LIB_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3";
+    const AI_LIB_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1";
     const AI_MODEL_ID = "Xenova/multilingual-e5-small";
     const AI_DB_NAME = "muj-mozek-vectors-v2";
     const AI_STORE_NAME = "vectors";
@@ -2539,6 +2541,7 @@
     let themeSubjectMap = new Map();
     let adj = new Map();
     let customImages = new Map();
+    const vaultImages = new Map();    // ![[name]] as written -> the picture brain.py found for it
     let coreRadius = 600;
     let coreCx = WORLD_CX;
     let coreCy = WORLD_CY;
@@ -5371,6 +5374,8 @@
     /* Where the picture for ![[name]] may be: Excalidraw exports the drawing "name" as name.svg or name.png */
     function attachmentUrls(name) {
       const isPicture = n => /\.(svg|png|jpe?g|gif|webp|avif|bmp)$/i.test(n);
+      const found = vaultImages.get(name.normalize("NFC"));
+      if (found) return [found];
       const urls = [];
       for (const form of [name, name.replace(/#[^#]*$/, "").trim()]) {
         const clean = form.replace(/\.md$/i, "").replace(/^[\\/]+/, "").normalize("NFC");    // "//name" is another server
@@ -7047,36 +7052,15 @@
       return true;
     }
 
-    /* Concepts listed in secondbrain/index/manifest.json; false when there are none, throws when it cannot be read */
+    /* secondbrain/mapa.html made by brain.py has the concepts inside; false in the plain index.html */
     async function loadVault(version) {
-      const base = `${getBaseDirPath()}secondbrain/`;
-      let names = [];
-      try {
-        const res = await fetch(`${base}index/manifest.json?_=${Date.now()}`, {
-          cache: "no-store",
-          signal: AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined
-        });
-        if (res.ok) names = await res.json();
-      } catch (_) {
-        names = null;
-      }
-      if (!Array.isArray(names)) throw new Error("manifest.json neodpovídá, nebo to není seznam");
-      names = Array.from(new Set(names.filter(n => typeof n === "string" && /\.md$/i.test(n))));
-      if (names.length === 0) return false;
-
-      return loadMarkdownFiles(names.map(name => ({
+      const text = document.getElementById("vaultData").textContent;
+      if (!text) return false;
+      const { pojmy, obrazky } = JSON.parse(text);
+      for (const [name, url] of Object.entries(obrazky)) vaultImages.set(name.normalize("NFC"), url);
+      return loadMarkdownFiles(Object.entries(pojmy).map(([name, note]) => ({
         path: `secondbrain/pojmy/${name}`,
-        read: async () => {
-          // The same name can be stored with composed or decomposed diacritics
-          for (const form of new Set([name, name.normalize("NFC"), name.normalize("NFD")])) {
-            const res = await fetch(`${base}pojmy/${encodeURIComponent(form)}`, {
-              cache: "no-cache",
-              signal: AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined
-            });
-            if (res.ok) return res.arrayBuffer();
-          }
-          throw new Error("HTTP");
-        }
+        read: async () => new TextEncoder().encode(note)
       })), "Moje pojmy", version);
     }
 
@@ -7207,13 +7191,6 @@
           customDataUrl = null;
         }
       }
-      const isHttp = /^https?:$/i.test(location.protocol);
-      if (!isHttp && !customDataUrl) {
-        loadDemoDataset();
-        if (notice) showLoadError(notice);
-        return;
-      }
-
       const version = aiState.datasetVersion;
       if (!customDataUrl) {
         try {
@@ -7222,9 +7199,15 @@
             return;
           }
         } catch (err) {
-          notice += ` Pojmy ze složky <b>secondbrain/pojmy</b> se nepodařilo načíst (${esc(err && err.message ? err.message : String(err))}). Zobrazen je soubor <b>data.json</b>.`;
+          notice += ` Pojmy se nepodařilo načíst (${esc(err && err.message ? err.message : String(err))}). Zobrazena je ukázka.`;
         }
         if (version !== aiState.datasetVersion) return;     // something else was opened meanwhile
+      }
+      const isHttp = /^https?:$/i.test(location.protocol);
+      if (!isHttp && !customDataUrl) {
+        loadDemoDataset();
+        if (notice) showLoadError(notice);
+        return;
       }
 
       const targetUrl = customDataUrl
