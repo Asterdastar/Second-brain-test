@@ -611,7 +611,7 @@ def words(text):
 
 def uncovered(vault, idents):
     """What of the finished notes did not get into the concepts: headings that no concept links to, and under the others
-    lines whose words are mostly not in the concepts of that note. The AI looks at them once more."""
+    lines whose words are mostly, or whose numbers are, not in the concepts of that note. The AI looks at them once more."""
     found, missing = load(vault, "scan.json"), []
     concepts = [(c, [fold(target).replace(".md#", "#") for _, target in c.links]) for c in load_concepts(vault)]
     links = [link for _, targets in concepts for link in targets]
@@ -644,11 +644,15 @@ def uncovered(vault, idents):
             start = next((i + 1 for i, line in enumerate(lines[1:], 1) if line.strip() == "---"), 0)
         for first, last, path in note["useky"]:
             for line in lines[max(first - 1, start):last] if not path or tuple(path) in ok else []:
-                asked = words(line)
-                if len(asked) > 1 and len(asked & there) * 2 < len(asked) and not re.match(r"\s*(#|```|===|\w+=|<|!?\[\[)", line):
+                asked = words(re.sub(r"\[![^\]]*\]", "", line))
+                lost = asked - there        # most of the words, or a year or another number
+                if len(asked) < 2 or re.match(r'\s*(#|```|===|---|\w+=|<|[-*] !\[\[|!?\[\[|"(?!label|value|title))', line):
+                    continue
+                if len(lost) * 2 > len(asked) or any(w.isdigit() and len(w) > 1 for w in lost):
                     missing.append(f"{name}: {line.strip()[:120]}")
     missing = missing[:40] + [f"a další: {len(missing) - 40}"] * (len(missing) > 40)
-    return 0, {"chybi": missing} if missing else {}, [f"Není v pojmech: {m}" for m in missing]
+    told = {"chybi": missing, "dal": "Dopiš látku z chybi do pojmů, pak spusť finish bez id."}
+    return 0, told if missing else {}, [f"Není v pojmech: {m}" for m in missing]
 
 
 def finish(vault, idents):
